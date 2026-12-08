@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — initial release candidate (unpublished)
+## 0.1.0 — initial release
 
 A dependency-free BSD-2-Clause native Rust **port** of the original
 [Clothoids](https://github.com/ebertolazzi/Clothoids) library and the

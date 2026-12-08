@@ -1,10 +1,10 @@
-# Release candidate: conventions, validation and packaging
+# Release: conventions, validation and packaging
 
 This is the independent native Rust **port** of the original
 [Clothoids](https://github.com/ebertolazzi/Clothoids) project by
 **Enrico Bertolazzi and Marco Frego**, under BSD-2-Clause. The upstream
-library and research remain the scientific reference. The first
-crate release is planned as `0.1.0`; it is not an official distribution
+library and research remain the scientific reference. The initial
+release is `0.1.0`; it is not an official distribution
 or a drop-in C++ API replacement. See the
 [feature-parity audit](upstream-parity.md) for deliberate scope decisions.
 

@@ -140,9 +140,9 @@ fn main() -> Result<(), clothoid::Error> {
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes, regular and cusp-aware ISO offsets, adaptive sampling and tolerance-based polyline approximation |
 | **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular or singular ISO offsets, with AABB acceleration; restricted-range, normal coordinates, closed-domain queries and boolean collision |
 
-The planned native core of **v0.1.0** is implemented. All nine upstream
-curve families are represented; this is a release candidate, not a
-promise of exact C++ API compatibility or global numerical convergence.
+The native core of **v0.1.0** represents all nine upstream curve
+families. It is an independent initial release, not a promise of exact
+C++ API compatibility or global numerical convergence.
 See the [parity audit](docs/upstream-parity.md),
 [numerical conventions and limitations](docs/release.md), and
 [development roadmap](ROADMAP.md).
