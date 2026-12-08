@@ -2,8 +2,9 @@
 //! Run from the repository root: cargo run --example generate_readme_assets
 
 use clothoid::{
-    ArcLengthCurve, BoundingBox, Clothoid, ClothoidSpline, CompositeCurve, CurveSample, Point,
-    Pose, SplineObjective, fit_g2, fit_g2_clc, fit_g2_fixed_lengths, fit_g2_two_arc,
+    ArcLengthCurve, BiarcObjective, BiarcSpline, BoundingBox, Clothoid, ClothoidSpline,
+    CompositeCurve, CurveSample, Point, Pose, SplineObjective, fit_g2, fit_g2_clc,
+    fit_g2_fixed_lengths, fit_g2_two_arc,
 };
 use std::{f64::consts::PI, fmt::Write, fs};
 
@@ -1163,6 +1164,104 @@ fn spline_optimization() -> String {
     finish(out)
 }
 
+fn biarc_optimization() -> String {
+    let points = [
+        Point::new(0., 0.),
+        Point::new(1., 0.3),
+        Point::new(2., 1.2),
+        Point::new(3., 0.2),
+        Point::new(4.5, 0.5),
+    ];
+    let choices = [
+        ("P1 · Minimum length", TEAL, BiarcObjective::Length),
+        (
+            "P2 · Minimum turning",
+            "#efd283",
+            BiarcObjective::AbsoluteCurvature,
+        ),
+        ("P3 · Bending energy", ORANGE, BiarcObjective::BendingEnergy),
+    ];
+    let curves = choices
+        .map(|(_, _, objective)| BiarcSpline::interpolate_optimized(&points, objective).unwrap());
+    let paths = curves.each_ref().map(|c| sample(c, 280));
+    let range: Vec<_> = paths.iter().flatten().copied().collect();
+    let kmax = curves
+        .iter()
+        .flat_map(|c| c.as_composite().segments())
+        .map(|c| c.initial_curvature().abs())
+        .fold(0.1, f64::max);
+    let mut out = figure(
+        900,
+        340,
+        "Variational biarc splines",
+        "Three G1 biarc splines pass through identical points using the objectives from Bertolazzi, Frego and Biral. Each has a piecewise-constant curvature; the mid-arc joins are marked by small dots.",
+    );
+    text(
+        &mut out,
+        28.,
+        35.,
+        "Optimizing the tangent directions of a biarc spline",
+        23.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    for (i, (((label, color, objective), curve), path)) in
+        choices.iter().zip(&curves).zip(&paths).enumerate()
+    {
+        let x = 26. + 290. * i as f64;
+        text(&mut out, x, 67., label, 16., color, r#"font-weight="600""#);
+        let mapping = Mapping::new(&range, x + 7., 84., 256., 114.);
+        stroke_path(&mut out, path, |p| mapping.map(p), color, 3.4, "");
+        for p in points {
+            dot(&mut out, mapping.map(p), 4., INK, BG);
+        }
+        for &s in curve.as_composite().segment_ends().iter().step_by(2) {
+            dot(
+                &mut out,
+                mapping.map(curve.sample(s).unwrap().pose.position),
+                2.8,
+                color,
+                BG,
+            );
+        }
+        let x0 = x + 8.;
+        let y0 = 254.;
+        line(
+            &mut out,
+            Point::new(x0, y0),
+            Point::new(x0 + 254., y0),
+            GRID,
+            1.,
+            "",
+        );
+        let mut step_path = Vec::new();
+        let mut start = 0.;
+        for (arc, &end) in curve
+            .as_composite()
+            .segments()
+            .iter()
+            .zip(curve.as_composite().segment_ends())
+        {
+            let y = y0 - 36. * arc.initial_curvature() / kmax;
+            step_path.push(Point::new(x0 + 254. * start / curve.length(), y));
+            step_path.push(Point::new(x0 + 254. * end / curve.length(), y));
+            start = end;
+        }
+        stroke_path(&mut out, &step_path, |p| p, color, 2.4, "");
+        text(&mut out, x0, 207., "κ(s), common scale", 11., MUTED, "");
+        text(
+            &mut out,
+            x0,
+            309.,
+            &format!("Objective = {:.3}", curve.objective_value(*objective)),
+            13.,
+            INK,
+            "",
+        );
+    }
+    finish(out)
+}
+
 fn geometry_detail() -> String {
     let c = Clothoid::new(Pose::new(0., 0., 0.12), -0.15, 0.18, 4.2).unwrap();
     let p = sample(&c, 320);
@@ -1521,6 +1620,7 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/g2-fixed-lengths.svg", g2_fixed_lengths())?;
     fs::write("docs/assets/spline-curvature.svg", spline_curvature())?;
     fs::write("docs/assets/spline-optimization.svg", spline_optimization())?;
+    fs::write("docs/assets/biarc-optimization.svg", biarc_optimization())?;
     fs::write("docs/assets/geometry-detail.svg", geometry_detail())?;
     fs::write("docs/assets/aabb-hierarchy.svg", aabb_hierarchy())?;
     println!("Regenerated README and technical documentation SVG assets.");

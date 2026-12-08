@@ -54,7 +54,7 @@ mod spline;
 
 pub use aabb::AabbTree;
 pub use arc_length::ArcLengthCurve;
-pub use biarc::{Biarc, BiarcSpline};
+pub use biarc::{Biarc, BiarcObjective, BiarcSpline};
 pub use composite::{CompositeCurve, Continuity};
 pub use curve::{Clothoid, CurveSample, Point, Pose};
 pub use g2::{G2Curve, fit_g2};

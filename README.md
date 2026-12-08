@@ -112,13 +112,13 @@ fn main() -> Result<(), clothoid::Error> {
 | **Curve primitives** | Clothoid, straight segment, circle arc, biarc; position, heading, curvature, tangent and normal |
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
 | **Hermite fitting** | $G^1$ single-clothoid fitting; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
-| **Splines** | Multi-point $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; initial $G^1$ biarc splines |
+| **Splines** | Multi-point $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; local and variational P1–P3 $G^1$ biarc splines |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
 | **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular ISO offsets, with AABB acceleration |
 
 The port is **under active development**. G² fitting, projection, intersection
-and biarc spline implementations are still being extended toward the
+and spline implementations are still being extended toward the
 original library's full robustness and feature set. See the
 [development roadmap](ROADMAP.md) for remaining work.
 
@@ -206,11 +206,37 @@ cargo run --example fit_g2
 cargo run --example fit_g2_alternatives
 cargo run --example fit_spline
 cargo run --example fit_spline_optimized
+cargo run --example fit_biarc_optimized
 cargo run --example geometry_operations
 cargo run --example spatial_queries
 ```
 
 The interpolation examples export sampled curves as CSV.
+
+### Variational biarc splines
+
+Optimize the tangent directions of a $G^1$ spline using the three
+objectives from the original authors' [2021 biarc spline paper](https://doi.org/10.14733/cadaps.2021.66-85).
+
+![Three optimized biarc splines through the same waypoints, with their piecewise-constant curvature profiles](docs/assets/biarc-optimization.svg)
+
+```rust
+use clothoid::{BiarcObjective, BiarcSpline, Point};
+
+let points = [
+    Point::new(0.0, 0.0),
+    Point::new(1.0, 0.3),
+    Point::new(2.0, 1.2),
+    Point::new(3.0, 0.2),
+];
+let spline = BiarcSpline::interpolate_optimized(
+    &points, BiarcObjective::BendingEnergy,
+).unwrap();
+```
+
+See [biarc geometry and optimization](docs/geometry.md#biarcs-and-biarc-splines).
+The optimizer is an adaptation of the paper, rather than a direct
+port of a C++ optimizer in the pinned library.
 
 ## Numerical accuracy
 
@@ -227,6 +253,7 @@ optional; everyday Rust tests run offline without C++.
 | P1/P2 upstream spline comparisons | 12 |
 | P4–P9 variational spline comparisons | 36 |
 | Geometry, biarcs and intersection comparisons | 165 |
+| Optimized biarc fixed-heading geometry comparisons | 12 |
 | Regular offset projection and intersection comparisons | 48 |
 
 See [numerical methods](docs/numerics.md) and the

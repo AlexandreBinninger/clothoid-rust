@@ -336,9 +336,63 @@ an error.
 
 `BiarcSpline::from_poses` joins biarcs through explicit tangent
 poses; `interpolate` estimates tangents from adjacent chord
-directions. It is an initial $G^1$ interpolation implementation, not
-the complete variational biarc-spline optimization from the
-original project.
+directions, matching the local initialization of the pinned C++ library.
+
+### Variational interpolation
+
+The three optimization objectives from Bertolazzi, Frego and Biral's
+[2021 paper](https://doi.org/10.14733/cadaps.2021.66-85) are implemented
+in `BiarcSpline::interpolate_optimized`. Unlike local interpolation,
+all waypoint headings (including both boundary headings) are free.
+
+![Optimized biarc curves and their constant-curvature arc profiles](assets/biarc-optimization.svg)
+
+| Paper target | Rust objective | Functional |
+| --- | --- | --- |
+| P1 | `BiarcObjective::Length` | $\int_0^L 1\,ds$ |
+| P2 | `BiarcObjective::AbsoluteCurvature` | $\int_0^L \lvert\kappa(s)\rvert\,ds$ |
+| P3 | `BiarcObjective::BendingEnergy` | $\int_0^L \kappa(s)^2\,ds$ |
+
+For one waypoint interval, take
+
+$$
+u=\frac{3\phi_0+\phi_1}{4},\qquad
+v=\frac{\phi_0+3\phi_1}{4},\qquad
+\beta=\frac{\phi_0-\phi_1}{4}.
+$$
+
+With $d_c=D/(2\cos\beta)$ and $\operatorname{sinc}(x)=\sin(x)/x$,
+the local objective contributions are
+
+$$
+\begin{aligned}
+T_1 &= d_c\left(\frac{1}{\operatorname{sinc}(u)}
+                 +\frac{1}{\operatorname{sinc}(v)}\right),\\
+T_2 &= 2(\lvert u\rvert+\lvert v\rvert),\\
+T_3 &= \frac{4}{d_c}(u\sin u+v\sin v).
+\end{aligned}
+$$
+
+The solver sums these contributions over the intervals, unwraps
+adjacent chord headings, and constrains each waypoint tangent to lie
+within $\pi$ radians of both adjacent chords (with a small numerical
+inset). For P2 it successively smooths $\lvert x\rvert$ as
+$\sqrt{x^2+\varepsilon^2}$, ending at $\varepsilon=10^{-6}$ radians.
+The public `objective_value` always evaluates the exact arc integrals.
+
+Analytic gradients and a tridiagonal Hessian yield linear-time
+Newton systems and linear storage in the number of waypoints. A
+damped, bound-constrained line search seeks a local minimum without
+the paper's external nonlinear-programming dependency. Exactly
+reversing adjacent chords are rejected, and periodic tangent
+constraints are not yet implemented. Curvature is piecewise constant
+and generally discontinuous at arc joins, unlike a $G^2$ clothoid spline.
+
+The pinned C++ `BiarcList` implements the local initial guess, not
+the paper's variational solver. The Rust optimization is an independent
+adaptation of the authors' published formulation; its arc geometry
+is checked against the original library. See the
+[comparison report](upstream-comparison.md#variational-biarcs).
 
 ## Validation and citations
 

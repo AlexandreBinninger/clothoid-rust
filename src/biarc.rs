@@ -138,9 +138,11 @@ fn balanced(start: Pose, end: Pose, chord: f64, phi0: f64, phi1: f64) -> Result<
     })
 }
 
-/// An open G¹ spline of biarcs. This initial implementation estimates
-/// waypoint tangents locally or accepts explicit tangent poses; upstream
-/// variational spline optimization targets are not yet implemented.
+mod variational;
+pub use variational::BiarcObjective;
+
+/// An open G¹ spline of biarcs, with prescribed, locally estimated or
+/// variationally optimized waypoint tangents.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BiarcSpline {
     curve: CompositeCurve,
@@ -157,6 +159,10 @@ impl BiarcSpline {
         for pair in poses.windows(2) {
             segments.extend_from_slice(Biarc::fit_g1(pair[0], pair[1])?.arcs());
         }
+        Self::from_segments(segments)
+    }
+
+    fn from_segments(segments: Vec<Clothoid>) -> Result<Self, Error> {
         let curve = CompositeCurve::new(segments, Continuity::G1)?;
         let mut waypoint_s = vec![0.];
         waypoint_s.extend(curve.segment_ends().iter().skip(1).step_by(2).copied());

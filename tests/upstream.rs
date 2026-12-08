@@ -778,3 +778,58 @@ fn upstream_variational_spline_comparison() {
         "Variational: {count} successful cases; max scaled objective difference {worst_objective:e}, relative length difference {worst_length:e}, heading difference {worst_angle:e}"
     );
 }
+
+#[test]
+fn upstream_optimized_biarc_geometry_comparison() {
+    use clothoid::{Biarc, BiarcObjective, BiarcSpline};
+    let mut count = 0;
+    let mut max_difference = 0.0_f64;
+    let mut sums = [0.; 3];
+    let mut points = Vec::new();
+    for line in include_str!("data/upstream_biarc_optimized_geometry.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        let start = Pose::new(f(&v, 1), f(&v, 2), f(&v, 3));
+        let end = Pose::new(f(&v, 4), f(&v, 5), f(&v, 6));
+        let curve = Biarc::fit_g1(start, end).unwrap();
+        let values = [
+            curve.length(),
+            curve.arcs()[0].length(),
+            curve.arcs()[1].length(),
+            curve.arcs()[0].initial_curvature(),
+            curve.arcs()[1].initial_curvature(),
+        ];
+        for (i, &actual) in values.iter().enumerate() {
+            let d = (actual - f(&v, 7 + i)).abs();
+            max_difference = max_difference.max(d);
+            assert!(d < 1e-10, "fixed-heading biarc disparity {v:?}");
+        }
+        if count % 4 == 0 {
+            points.clear();
+            sums = [0.; 3];
+            points.push(start.position);
+        }
+        points.push(end.position);
+        let (l0, l1, k0, k1) = (f(&v, 8), f(&v, 9), f(&v, 10), f(&v, 11));
+        sums[0] += l0 + l1;
+        sums[1] += l0 * k0.abs() + l1 * k1.abs();
+        sums[2] += l0 * k0 * k0 + l1 * k1 * k1;
+        count += 1;
+        if count % 4 == 0 {
+            let (objective, index) = match v[0] {
+                "Length" => (BiarcObjective::Length, 0),
+                "AbsoluteCurvature" => (BiarcObjective::AbsoluteCurvature, 1),
+                "BendingEnergy" => (BiarcObjective::BendingEnergy, 2),
+                _ => panic!("unexpected objective"),
+            };
+            let optimized = BiarcSpline::interpolate_optimized(&points, objective).unwrap();
+            assert!((optimized.objective_value(objective) - sums[index]).abs() < 1e-7);
+        }
+    }
+    assert_eq!(count, 12);
+    println!(
+        "Optimized biarc geometry: {count} fixed-heading cases; max difference {max_difference:e}"
+    );
+}

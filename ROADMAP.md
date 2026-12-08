@@ -61,7 +61,8 @@ fixtures should be optional and testing-only.
 - [x] Shared arc-length curve interface.
 - [x] Composite clothoid curves with cumulative arc-length indexing and continuity validation.
 - [x] Balanced biarcs and initial G¹ biarc spline interpolation.
-- [ ] Port the variational biarc-spline optimization targets.
+- [x] Implement the published open variational biarc-spline P1–P3 objectives.
+- [ ] Extend variational biarcs to periodic tangent constraints.
 - [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.
 - [ ] Broaden G² convergence testing and improve path length and shape selection.
 - [x] Port two-arc and clothoid-line-clothoid G² alternatives.

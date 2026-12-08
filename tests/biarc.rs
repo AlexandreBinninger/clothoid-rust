@@ -60,3 +60,163 @@ fn biarc_spline_waypoints() {
         close(state.pose.position.y, p.y, 1e-10);
     }
 }
+
+#[test]
+fn published_biarc_spline_targets() {
+    use clothoid::BiarcObjective::*;
+    // Waypoints from Bertolazzi, Frego and Biral (2021), Table 2,
+    // tests 1, 3 and 5. Compare the unambiguous rounded P1/P3
+    // results, and independently check reduction for all objectives.
+    type Case = (&'static [(f64, f64)], [Option<f64>; 3]);
+    let cases: &[Case] = &[
+        (
+            &[
+                (0., 0.),
+                (4., 0.),
+                (4., 1.),
+                (1., 1.),
+                (1., 2.),
+                (4., 2.),
+                (4., 3.),
+                (0., 3.),
+            ],
+            [Some(18.0747), Some(3. * PI), None],
+        ),
+        (
+            &[
+                (1., 10.),
+                (2., 10.),
+                (3., 10.),
+                (4., 10.),
+                (5., 10.),
+                (6., 10.),
+                (7., 10.515),
+                (8., 50.),
+                (9., 60.),
+                (10., 85.),
+            ],
+            [Some(80.8207), None, Some(0.4647)],
+        ),
+        (
+            &[
+                (0., 41.),
+                (10., 41.),
+                (31., 41.),
+                (40.8, 41.),
+                (41., 40.8),
+                (41., 31.),
+                (41., 10.),
+                (41., 0.),
+            ],
+            [None, Some(FRAC_PI_2), None],
+        ),
+    ];
+    for (case, (xy, expected)) in cases.iter().enumerate() {
+        let points: Vec<_> = xy.iter().map(|&(x, y)| Point::new(x, y)).collect();
+        let initial = BiarcSpline::interpolate(&points).unwrap();
+        for (objective, expected) in [Length, AbsoluteCurvature, BendingEnergy]
+            .into_iter()
+            .zip(expected)
+        {
+            let spline = BiarcSpline::interpolate_optimized(&points, objective)
+                .unwrap_or_else(|e| panic!("case {case}, {objective:?}: {e}"));
+            let actual = spline.objective_value(objective);
+            if let Some(expected) = expected {
+                close(actual, *expected, 2e-4);
+            }
+            println!("case {case} {objective:?}: {actual:.9}");
+            assert!(actual <= initial.objective_value(objective) + 1e-8);
+            for (&s, p) in spline.waypoint_parameters().iter().zip(&points) {
+                let q = spline.sample(s).unwrap().pose.position;
+                close(q.x, p.x, 1e-8);
+                close(q.y, p.y, 1e-8);
+            }
+        }
+    }
+}
+
+#[test]
+fn optimized_biarc_lines_and_invalid_points() {
+    use clothoid::BiarcObjective::*;
+    let a = Point::new(1., 2.);
+    let b = Point::new(4., 6.);
+    for objective in [Length, AbsoluteCurvature, BendingEnergy] {
+        let spline = BiarcSpline::interpolate_optimized(&[a, b], objective).unwrap();
+        close(spline.length(), 5., 1e-12);
+        close(spline.objective_value(AbsoluteCurvature), 0., 1e-12);
+        close(spline.objective_value(BendingEnergy), 0., 1e-12);
+        assert_eq!(
+            BiarcSpline::interpolate_optimized(&[a, a], objective),
+            Err(Error::CoincidentEndpoints)
+        );
+        assert_eq!(
+            BiarcSpline::interpolate_optimized(&[a, b, a], objective),
+            Err(Error::NoConvergence)
+        );
+        assert_eq!(
+            BiarcSpline::interpolate_optimized(&[a], objective),
+            Err(Error::InsufficientPoints)
+        );
+    }
+}
+
+#[test]
+fn optimized_biarcs_are_locally_stationary_and_scale_invariant() {
+    use clothoid::BiarcObjective::*;
+    let points = [
+        Point::new(0., 0.),
+        Point::new(1., 0.3),
+        Point::new(2., 1.2),
+        Point::new(3., 0.2),
+        Point::new(4.5, 0.5),
+    ];
+    let scaled = points.map(|p| Point::new(-3. * p.y + 8., 3. * p.x - 2.));
+    for (objective, scale) in [
+        (Length, 3.),
+        (AbsoluteCurvature, 1.),
+        (BendingEnergy, 1. / 3.),
+    ] {
+        let spline = BiarcSpline::interpolate_optimized(&points, objective).unwrap();
+        let transformed = BiarcSpline::interpolate_optimized(&scaled, objective).unwrap();
+        let value = spline.objective_value(objective);
+        close(transformed.objective_value(objective), value * scale, 1e-8);
+        let mut poses: Vec<_> = spline
+            .waypoint_parameters()
+            .iter()
+            .zip(points)
+            .map(|(&s, position)| Pose {
+                position,
+                heading: spline.sample(s).unwrap().pose.heading,
+            })
+            .collect();
+        // Independent evaluation through the actual arc geometry.
+        for i in 0..poses.len() {
+            let h = poses[i].heading;
+            for delta in [-1e-4, 1e-4] {
+                poses[i].heading = h + delta;
+                let candidate = BiarcSpline::from_poses(&poses)
+                    .unwrap()
+                    .objective_value(objective);
+                assert!(candidate + 1e-8 >= value, "{objective:?}, knot {i}");
+            }
+            poses[i].heading = h;
+        }
+    }
+}
+
+#[test]
+fn optimized_biarc_large_spline() {
+    use clothoid::BiarcObjective::*;
+    let points: Vec<_> = (0..700)
+        .map(|i| {
+            let x = i as f64 * 0.03;
+            Point::new(x, x.sin())
+        })
+        .collect();
+    let initial = BiarcSpline::interpolate(&points).unwrap();
+    for objective in [Length, AbsoluteCurvature, BendingEnergy] {
+        let spline = BiarcSpline::interpolate_optimized(&points, objective).unwrap();
+        assert_eq!(spline.as_composite().segments().len(), 1398);
+        assert!(spline.objective_value(objective) <= initial.objective_value(objective) + 1e-8);
+    }
+}
