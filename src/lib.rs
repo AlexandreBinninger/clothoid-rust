@@ -1,0 +1,102 @@
+//! Native Rust port of the original [Clothoids](https://github.com/ebertolazzi/Clothoids)
+//! library by **Enrico Bertolazzi and Marco Frego**.
+//!
+//! Their original algorithms and mathematical research are the foundation
+//! of this port. We are grateful to them and the upstream contributors.
+//! This is an independent port, not an official distribution of Clothoids.
+//!
+//! Planar clothoids (Euler spirals) are parameterized by arc length.
+//!
+//! Curvature varies linearly with arc length: `k(s) = k0 + dk * s`.
+//! All angles are in radians. Positive curvature turns counterclockwise.
+//!
+//! ```
+//! use clothoid::{Clothoid, Pose};
+//!
+//! let curve = Clothoid::new(Pose::new(0.0, 0.0, 0.0), 0.0, 0.1, 5.0)?;
+//! let end = curve.end()?;
+//! assert!((end.curvature - 0.5).abs() < 1e-12);
+//! # Ok::<(), clothoid::Error>(())
+//! ```
+//!
+//! # Please cite the original authors
+//!
+//! If you use this port, please give scientific credit to Bertolazzi and
+//! Frego and cite their relevant papers:
+//!
+//! - [G¹ fitting with clothoids (2015)](https://doi.org/10.1002/mma.3114).
+//! - [On the G² Hermite interpolation problem with clothoids (2018)](https://doi.org/10.1016/j.cam.2018.03.029).
+//! - [Interpolating clothoid splines with curvature continuity (2018)](https://doi.org/10.1002/mma.4700).
+//!
+//! The [full bibliography and acknowledgements](https://github.com/AlexandreBinninger/clothoid-rust)
+//! are available in the repository.
+
+#![forbid(unsafe_code)]
+
+mod arc_length;
+mod composite;
+mod curve;
+mod fit;
+pub mod fresnel;
+mod g2;
+mod spline;
+
+pub use arc_length::ArcLengthCurve;
+pub use composite::{CompositeCurve, Continuity};
+pub use curve::{Clothoid, CurveSample, Point, Pose};
+pub use g2::{G2Curve, fit_g2};
+pub use spline::{ClothoidSpline, SplineBoundary, SplineMethod};
+
+/// Errors returned by curve construction, evaluation and fitting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// An input was NaN or infinite.
+    NonFiniteInput,
+    /// A length was negative.
+    NegativeLength,
+    /// An arc-length parameter was outside the curve's domain.
+    ParameterOutOfRange,
+    /// The endpoints of a fitting problem coincide.
+    CoincidentEndpoints,
+    /// An intermediate result exceeds the supported numerical range.
+    NumericalRange,
+    /// An iterative fitting algorithm did not find a valid solution.
+    NoConvergence,
+    /// A composite curve needs at least one segment.
+    EmptyCurve,
+    /// A segment of a composite curve has zero length.
+    ZeroLengthSegment { index: usize },
+    /// Adjacent segments fail the requested geometric continuity.
+    /// The index identifies the segment on the right of the join.
+    DiscontinuousJoin { index: usize },
+    /// Too few points for the requested spline boundary condition.
+    InsufficientPoints,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ZeroLengthSegment { index } => {
+                return write!(f, "segment {index} has zero length");
+            }
+            Self::DiscontinuousJoin { index } => {
+                return write!(f, "continuity violation before segment {index}");
+            }
+            _ => {}
+        }
+        f.write_str(match self {
+            Self::NonFiniteInput => "all inputs must be finite",
+            Self::NegativeLength => "curve length must be nonnegative",
+            Self::ParameterOutOfRange => "arc length must lie in [0, length]",
+            Self::CoincidentEndpoints => "fitting requires distinct endpoints",
+            Self::NumericalRange => "calculation exceeds the supported numerical range",
+            Self::NoConvergence => "fitting did not converge to a valid solution",
+            Self::EmptyCurve => "a composite curve needs at least one segment",
+            Self::InsufficientPoints => "not enough points for the spline boundary condition",
+            Self::ZeroLengthSegment { .. } | Self::DiscontinuousJoin { .. } => unreachable!(),
+        })
+    }
+}
+
+impl std::error::Error for Error {}

@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Generate comparison CSVs by calling the pinned upstream C++ runner."""
+import csv
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "tests/data"
+
+
+def cases():
+    with (DATA / "fresnel.csv").open() as f:
+        for row in csv.DictReader(f):
+            yield "F", [float(row[n]) for n in ("a", "b", "c")]
+    for i in range(-8, 9):
+        for j in range(-8, 9):
+            # Deliberately include the angle branch boundary.
+            yield "G", [0, 0, i * math.pi / 8, 1, 0, j * math.pi / 8]
+    for a, b in [(-math.pi+0.01, math.pi-0.01),
+                 (math.pi-1e-5, -math.pi+1e-5),
+                 (0.1, -0.7), (2.4, -1.5)]:
+        yield "G", [2, -3, a+0.4, 2+3*math.cos(0.4), -3+3*math.sin(0.4), b+0.4]
+    # G2 solutions need not have the same interior join points or length.
+    # Compare successful solves and endpoint constraints, not exact shape.
+    for start, end in [
+        ((0, 0, 0, 0), (1, 0, 0, 0)),
+        ((0, 0, 0, 0), (2, 1, math.pi/4, 0)),
+        ((0, 0, -0.4, 0.2), (1, 0, 0.6, -0.2)),
+        ((0, 0, 0.5, 0), (1, 0, -0.5, 0)),
+        ((0, 0, 0, 0.5), (2, 2, math.pi/2, 0.5)),
+        ((-1, 0, -2, math.sin(2)), (1, 0, 2, math.sin(2))),
+        ((1, -2, 0.3, -0.2), (4, 1, 1.3, 0.4)),
+    ]:
+        yield "H", list(start + end)
+    for i in range(-2, 3):
+        for j in range(-2, 3):
+            for k in (-0.5, 0, 0.5):
+                yield "H", [0, 0, i*0.55, k, 1, 0, j*0.55, -k]
+
+
+def main(runner):
+    rows = list(cases())
+    request = "".join(f"{i} {kind} " + " ".join(map(str, row)) + "\n"
+                      for i, (kind, row) in enumerate(rows))
+    result = subprocess.run([runner], input=request, text=True, capture_output=True,
+                            check=True, timeout=120)
+    outputs = {}
+    for line in result.stdout.splitlines():
+        if line.startswith("RESULT,"):
+            _, index, *values = line.split(",")
+            outputs[int(index)] = values
+    if len(outputs) != len(rows):
+        raise RuntimeError(f"Only {len(outputs)} of {len(rows)} results returned")
+    schemas = {
+        "F": ("upstream_fresnel.csv", ["a", "b", "c"], [
+            "cos0", "sin0", "cos1", "sin1", "cos2", "sin2", "scalar_cos", "scalar_sin"]),
+        "G": ("upstream_g1.csv", ["x0", "y0", "theta0", "x1", "y1", "theta1"],
+              ["length", "kappa", "dkappa", "end_x", "end_y", "end_theta"]),
+        "H": ("upstream_g2.csv", ["x0", "y0", "theta0", "k0", "x1", "y1", "theta1", "k1"],
+              ["length", "end_x", "end_y", "end_theta", "end_kappa",
+               "join_pos_error", "join_heading_error", "join_curvature_error"]),
+    }
+    for kind, (name, inputs, cols) in schemas.items():
+        count, failed = 0, 0
+        with (DATA / name).open("w", newline="") as f:
+            writer = csv.writer(f, lineterminator="\n")
+            writer.writerow(inputs + ["status"] + cols)
+            for i, (typ, row) in enumerate(rows):
+                if typ != kind:
+                    continue
+                out = outputs[i]
+                if out[0] == "ok" and not all(math.isfinite(float(x)) for x in out[1:]):
+                    out = ["error"]
+                if out[0] != "ok":
+                    failed += 1
+                    out = ["error"] + [""] * len(cols)
+                writer.writerow(row + out)
+                count += 1
+        print(f"{name}: {count} cases, {failed} upstream failures")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

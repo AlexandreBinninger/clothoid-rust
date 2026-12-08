@@ -1,0 +1,172 @@
+//! Shared arc-length indexing and continuity validation for clothoid lists,
+//! the Rust counterpart of the upstream Clothoids list abstraction.
+
+use crate::{Clothoid, CurveSample, Error, G2Curve, fit::relative_angle};
+
+/// Required geometric continuity between consecutive segments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Continuity {
+    /// Matching positions.
+    G0,
+    /// Matching positions and tangent directions.
+    G1,
+    /// Matching positions, tangent directions and signed curvatures.
+    G2,
+}
+
+/// An immutable, validated sequence of positive-length clothoid segments.
+///
+/// Segment selection by global arc length is O(log n). At an exact
+/// interior join, sampling returns the end of the preceding segment.
+/// Heading continuity is checked modulo 2π.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompositeCurve {
+    segments: Vec<Clothoid>,
+    ends: Vec<f64>,
+    continuity: Continuity,
+}
+
+const JOIN_TOLERANCE: f64 = 1e-10;
+
+impl CompositeCurve {
+    /// Construct a nonempty list, checking every join against `continuity`.
+    ///
+    /// Position errors are normalized by the larger adjacent arc length,
+    /// curvature errors by the smaller adjacent arc length, and tangent
+    /// errors are measured in radians. Each must be at most 1e-10.
+    /// Disconnected or zero-length segments are rejected.
+    pub fn new(
+        segments: impl IntoIterator<Item = Clothoid>,
+        continuity: Continuity,
+    ) -> Result<Self, Error> {
+        let segments: Vec<_> = segments.into_iter().collect();
+        if segments.is_empty() {
+            return Err(Error::EmptyCurve);
+        }
+        let mut ends = Vec::with_capacity(segments.len());
+        let mut total = 0.0;
+        for (i, segment) in segments.iter().enumerate() {
+            if segment.length() == 0.0 {
+                return Err(Error::ZeroLengthSegment { index: i });
+            }
+            if i > 0 && !join_matches(&segments[i - 1], segment, continuity)? {
+                return Err(Error::DiscontinuousJoin { index: i });
+            }
+            let next = total + segment.length();
+            if !next.is_finite() || next <= total {
+                return Err(Error::NumericalRange);
+            }
+            ends.push(next);
+            total = next;
+        }
+        // Validate the final endpoint as well (it is not tested by a join).
+        segments.last().ok_or(Error::EmptyCurve)?.end()?;
+        Ok(Self {
+            segments,
+            ends,
+            continuity,
+        })
+    }
+
+    /// Construct a list from the three-clothoid G² Hermite solver.
+    pub fn from_g2(curve: &G2Curve) -> Result<Self, Error> {
+        Self::new(*curve.segments(), Continuity::G2)
+    }
+
+    pub fn segments(&self) -> &[Clothoid] {
+        &self.segments
+    }
+
+    /// The cumulative global arc length at the end of each segment.
+    pub fn segment_ends(&self) -> &[f64] {
+        &self.ends
+    }
+
+    /// The continuity level validated at construction.
+    pub fn continuity(&self) -> Continuity {
+        self.continuity
+    }
+
+    pub fn length(&self) -> f64 {
+        self.ends[self.ends.len() - 1]
+    }
+
+    /// Return the segment index and local arc length for a global parameter.
+    pub fn locate(&self, s: f64) -> Result<(usize, f64), Error> {
+        if !s.is_finite() {
+            return Err(Error::NonFiniteInput);
+        }
+        if s < 0.0 || s > self.length() {
+            return Err(Error::ParameterOutOfRange);
+        }
+        let index = self.ends.partition_point(|&end| end < s);
+        let begin = if index == 0 {
+            0.0
+        } else {
+            self.ends[index - 1]
+        };
+        let local = if s == self.ends[index] {
+            self.segments[index].length()
+        } else {
+            (s - begin).min(self.segments[index].length())
+        };
+        Ok((index, local))
+    }
+
+    pub fn sample(&self, s: f64) -> Result<CurveSample, Error> {
+        let (index, local) = self.locate(s)?;
+        self.segments[index].sample(local)
+    }
+
+    pub fn start(&self) -> CurveSample {
+        let first = &self.segments[0];
+        CurveSample {
+            pose: first.start(),
+            curvature: first.initial_curvature(),
+        }
+    }
+
+    pub fn end(&self) -> Result<CurveSample, Error> {
+        self.segments[self.segments.len() - 1].end()
+    }
+
+    /// Check whether the last segment joins the first at the requested
+    /// continuity level (independently of the interior continuity).
+    pub fn is_closed(&self, continuity: Continuity) -> Result<bool, Error> {
+        join_matches(
+            &self.segments[self.segments.len() - 1],
+            &self.segments[0],
+            continuity,
+        )
+    }
+
+    /// Reverse traversal without changing the geometric locus.
+    pub fn reversed(&self) -> Result<Self, Error> {
+        let reversed: Result<Vec<_>, _> =
+            self.segments.iter().rev().map(Clothoid::reversed).collect();
+        Self::new(reversed?, self.continuity)
+    }
+}
+
+fn join_matches(left: &Clothoid, right: &Clothoid, continuity: Continuity) -> Result<bool, Error> {
+    let a = left.end()?;
+    let b = right.start();
+    let scale = left.length().max(right.length());
+    let error = ((a.pose.position.x - b.position.x) / scale)
+        .hypot((a.pose.position.y - b.position.y) / scale);
+    if error > JOIN_TOLERANCE {
+        return Ok(false);
+    }
+    if continuity >= Continuity::G1
+        && relative_angle(a.pose.heading, b.heading).abs() > JOIN_TOLERANCE
+    {
+        return Ok(false);
+    }
+    if continuity >= Continuity::G2
+        && (a.curvature - right.initial_curvature()).abs() * left.length().min(right.length())
+            > JOIN_TOLERANCE
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}

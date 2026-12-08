@@ -1,0 +1,20 @@
+[package]
+name = "clothoid-rust"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "BSD-2-Clause"
+description = "Native Rust port of Enrico Bertolazzi and Marco Frego’s Clothoids library"
+repository = "https://github.com/AlexandreBinninger/clothoid-rust"
+readme = "README.md"
+keywords = ["clothoid", "geometry", "euler-spiral", "interpolation"]
+categories = ["mathematics", "science"]
+
+[lib]
+name = "clothoid"
+
+[dependencies]
+
+[[bench]]
+name = "evaluation"
+harness = false

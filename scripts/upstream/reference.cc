@@ -1,0 +1,163 @@
+// Optional test-only adapter. All numerical algorithms are executed by the
+// pinned upstream Clothoids library, not by this program.
+#include "Clothoids.hh"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+// Use the same cases and median-of-five methodology as the Rust benchmark.
+// A volatile sink prevents removal of the result without putting I/O in
+// the timed loop.
+static volatile double sink = 0.0;
+
+template <typename F>
+double measure(F&& f, int iterations) {
+  for (int n = 0; n < 100; ++n) f();
+  std::array<double, 5> times;
+  for (double& elapsed : times) {
+    const auto begin = std::chrono::steady_clock::now();
+    for (int n = 0; n < iterations; ++n) f();
+    elapsed = std::chrono::duration<double, std::nano>(
+        std::chrono::steady_clock::now() - begin).count() / iterations;
+  }
+  std::sort(times.begin(), times.end());
+  return times[2];
+}
+
+static void benchmark() {
+  struct Case {const char* name; double q, b; int iterations;};
+  const Case cases[] = {
+    {"near-straight", 1e-5, -2e-5, 100000},
+    {"moderate", 6, -3, 100000},
+    {"oscillatory, no stationary point", 3, 2000, 1000},
+    {"oscillatory, stationary point", 2000, -1500, 1000}
+  };
+  const auto print = [](const char* name, double ns) {
+    std::cout << std::left << std::setw(36) << name
+              << std::right << std::setw(12) << std::fixed
+              << std::setprecision(1) << ns << " ns/op\n";
+  };
+  for (const auto& test : cases) {
+    G2lib::ClothoidCurve curve("bench");
+    curve.build(0, 0, 0, test.b, 2*test.q, 1);
+    print(test.name, measure([&] {
+      double x, y;
+      curve.eval(1, x, y);
+      sink = x+y;
+    }, test.iterations));
+  }
+  print("G1 fitting", measure([] {
+    G2lib::ClothoidCurve curve("bench");
+    curve.build_G1(0, 0, 0, 4, 2, 0.8, 1e-13);
+    sink = curve.length();
+  }, 30000));
+  print("G2 fitting", measure([] {
+    G2lib::G2solve3arc solver;
+    if (solver.build(0, 0, 0, 0, 4, 2, 0.8, 0) < 0)
+      throw std::runtime_error("G2 benchmark failed");
+    sink = solver.total_length();
+  }, 10000));
+}
+
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string(argv[1]) == "--bench") {
+    benchmark();
+    return 0;
+  }
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    std::istringstream in(line);
+    std::string id;
+    char type = 0;
+    if (!(in >> id >> type)) continue;
+    std::ostringstream out;
+    out << std::setprecision(17) << std::scientific;
+    try {
+      if (type == 'F') {
+        double a, b, c, re[3], im[3];
+        if (!(in >> a >> b >> c)) return 2;
+        G2lib::GeneralizedFresnelCS(3, a, b, c, re, im);
+        for (int i = 0; i < 3; ++i) out << ',' << re[i] << ',' << im[i];
+        // Test the scalar overload separately.
+        double x, y;
+        G2lib::GeneralizedFresnelCS(a, b, c, x, y);
+        out << ',' << x << ',' << y;
+      } else if (type == 'G') {
+        double x0, y0, th0, x1, y1, th1;
+        if (!(in >> x0 >> y0 >> th0 >> x1 >> y1 >> th1)) return 2;
+        G2lib::ClothoidCurve curve("reference");
+        curve.build_G1(x0, y0, th0, x1, y1, th1, 1e-13);
+        out << ',' << curve.length() << ',' << curve.kappa_begin()
+            << ',' << curve.dkappa() << ',' << curve.x_end() << ','
+            << curve.y_end() << ',' << curve.theta_end();
+      } else if (type == 'H') {
+        double x0, y0, th0, k0, x1, y1, th1, k1;
+        if (!(in >> x0 >> y0 >> th0 >> k0 >> x1 >> y1 >> th1 >> k1)) return 2;
+        G2lib::G2solve3arc solver;
+        if (solver.build(x0, y0, th0, k0, x1, y1, th1, k1) < 0) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        const auto& a = solver.S0();
+        const auto& b = solver.SM();
+        const auto& c = solver.S1();
+        const auto pos_error = [](const auto& left, const auto& right) {
+          return std::hypot(left.x_end()-right.x_begin(), left.y_end()-right.y_begin());
+        };
+        const auto heading_error = [](const auto& left, const auto& right) {
+          return std::abs(std::remainder(left.theta_end()-right.theta_begin(),
+                                         2*std::acos(-1.0)));
+        };
+        const auto curvature_error = [](const auto& left, const auto& right) {
+          return std::abs(left.kappa_end()-right.kappa_begin());
+        };
+        out << ',' << a.length() + b.length() + c.length()
+            << ',' << c.x_end() << ',' << c.y_end()
+            << ',' << c.theta_end() << ',' << c.kappa_end()
+            << ',' << std::max(pos_error(a, b), pos_error(b, c))
+            << ',' << std::max(heading_error(a, b), heading_error(b, c))
+            << ',' << std::max(curvature_error(a, b), curvature_error(b, c));
+      } else if (type == 'S' || type == 'P') {
+        // P1 and P2 are the clamped and cyclic interpolation problems
+        // in Bertolazzi & Frego's clothoid-spline paper.
+        int n;
+        if (!(in >> n) || n < 2) return 2;
+        double start = 0, end = 0;
+        if (type == 'S' && !(in >> start >> end)) return 2;
+        std::vector<double> x(n), y(n), theta(n);
+        for (int i = 0; i < n; ++i)
+          if (!(in >> x[i] >> y[i])) return 2;
+        G2lib::ClothoidSplineG2 solver;
+        bool ok = type == 'S'
+            ? solver.build_P1(n, x.data(), y.data(), theta.data(), start, end)
+            : solver.build_P2(n, x.data(), y.data(), theta.data());
+        if (!ok) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        double length = 0;
+        for (int i = 0; i + 1 < n; ++i) {
+          G2lib::ClothoidCurve curve("spline_reference");
+          curve.build_G1(x[i], y[i], theta[i], x[i+1], y[i+1], theta[i+1], 1e-13);
+          length += curve.length();
+        }
+        out << ',' << length;
+        for (double heading : theta) out << ',' << heading;
+      } else {
+        return 2;
+      }
+      std::cout << "RESULT," << id << ",ok" << out.str() << '\n';
+    } catch (const std::exception& e) {
+      std::cerr << id << ": " << e.what() << '\n';
+      std::cout << "RESULT," << id << ",error\n";
+    } catch (...) {
+      std::cout << "RESULT," << id << ",error\n";
+    }
+  }
+}

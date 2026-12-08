@@ -1,0 +1,86 @@
+# Roadmap
+
+This is the roadmap for the native Rust **port of the original
+[Clothoids](https://github.com/ebertolazzi/Clothoids) library by Enrico
+Bertolazzi and Marco Frego**. Their research and implementation are the
+foundation of this project. The intended architecture is native Rust,
+rather than a C++ FFI wrapper; upstream is the reference for mathematical
+capabilities and numerical behavior.
+
+## Phase 1 — Core geometry (started)
+
+- [x] Cargo library and basic CI
+- [x] Plain `f64` point and pose types
+- [x] Validated, immutable clothoid parameters
+- [x] Arc-length evaluation, including exact line and circle special cases
+- [x] Tangent, normal, curvature and reversal
+- [x] Initial single-clothoid G¹ fitting
+- [x] Analytical, Fresnel reference and geometric regression tests
+- [x] Benchmark current evaluation and fitting
+
+Source layout:
+
+- `src/curve.rs`: public basic geometry and evaluation
+- `src/fresnel.rs`: generalized Fresnel integral and moment evaluation
+- `src/fit.rs`: normalized G¹ interpolation solver and curvature derivatives
+- `src/g2.rs`: three-clothoid G² Hermite fitting
+- `src/composite.rs`: continuity-validated clothoid lists
+- `src/spline.rs`: global waypoint-interpolating G² splines
+- `src/arc_length.rs`: shared evaluation interface
+- `tests/`: public-API numerical regression tests
+
+## Phase 2 — Numerical foundations and robust G¹ fitting
+
+- [x] Implement specialized generalized Fresnel integrals with small-parameter,
+  moderate-parameter and asymptotic regimes.
+- [x] Add independent high-precision reference fixtures, documented numerical
+  range and regression tests across numerical regimes.
+- [ ] Extend robustness testing to further extreme-scale geometric cases.
+- [x] Improve root selection and convergence of G¹ fitting near angle branch
+  boundaries, and document winding assumptions.
+- [x] Create a reproducible upstream comparison harness. Pin an upstream
+  revision and generate reference input/output fixtures covering ordinary
+  and adversarial geometries.
+- [x] Establish initial accuracy and runtime baselines.
+- [ ] Further optimize moderate-phase evaluation against the C++ baseline.
+
+Keep the core native Rust. Any upstream C++ dependency for generating
+fixtures should be optional and testing-only.
+
+## Phase 3 — Composite and higher-continuity curves
+
+- [x] Shared arc-length curve interface.
+- [x] Composite clothoid curves with cumulative arc-length indexing and continuity validation.
+- [ ] Add biarcs.
+- [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.
+- [ ] Broaden G² convergence testing and improve path length and shape selection.
+- [ ] Implement two-arc and clothoid-line-clothoid G² alternatives.
+- [x] Multi-point curvature-continuous splines (natural, clamped P1-type and periodic P2-type).
+- [x] Prescribed waypoint G² states and Hermite fallback.
+- [x] Compare P1/P2 splines against pinned upstream.
+- [ ] Additional upstream variational spline targets (length, energy, curvature rate).
+- [ ] Add transformation, trimming and offset operations.
+
+## Phase 4 — Geometric queries
+
+- Bounding boxes, including interior extrema.
+- Point projection and nearest-point distance.
+- Curve/curve intersection, with broad-phase pruning.
+- Efficient spatial indexing for large composite curves.
+
+## Phase 5 — Release preparation
+
+- Extend benchmarks against the reference implementation to representative
+  geometric-query and spline workloads.
+- Document units, conventions, tolerance policy, known limitations and API.
+- Verify pinned MSRV and stable toolchain builds on Linux, macOS and Windows.
+- Review compatibility, licensing of translated modules and packaging.
+- Consider optional interoperability with established Rust geometry crates
+  only after the dependency-free core is stable.
+
+## Original research
+
+Please cite Bertolazzi and Frego’s [original papers](docs/credits.md)
+when using this port, especially their [G¹ fitting](https://doi.org/10.1002/mma.3114),
+[G² Hermite fitting](https://doi.org/10.1016/j.cam.2018.03.029) and
+[clothoid spline interpolation](https://doi.org/10.1002/mma.4700) papers.
