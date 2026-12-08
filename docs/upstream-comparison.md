@@ -30,6 +30,7 @@ python3 scripts/upstream/generate_geometry.py /tmp/clothoid-upstream-build/refer
 python3 scripts/upstream/generate_singular_offsets.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_path_families.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_constructors.py /tmp/clothoid-upstream-build/reference
+python3 scripts/upstream/generate_differential.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_biarc_splines.py /tmp/clothoid-upstream-build/reference
 cargo test --test upstream -- --nocapture
 ```
@@ -321,6 +322,32 @@ absolute difference approximately 0.0596). Rust uses the requested
 dimensionless curvature as the residual target. The comparison
 against independently known source parameters, rather than the
 invalid trial result, is the authority for this test.
+
+### Differential geometry and fit sensitivities
+
+The adapter evaluates 48 clothoid derivative and diagnostic cases,
+including lines, circles, inflections and ISO offsets. The first
+three base position derivatives, first two ISO derivatives,
+heading/curvature extrema and total variations, and squared
+curvature integral agree within $1.34\times10^{-15}$.
+
+For 21 G¹ fits, the gradients and Hessians of $L,\kappa_0,\kappa',A,B$
+agree with the pinned C++ `build_G1_DD` outputs within
+$7.39\times10^{-11}$. An independent finite-difference test checks
+both derivative orders.
+
+The pinned [Fresnel.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/Fresnel.cc)
+scalar third-tangent formulas (also used by the scalar ISO third
+derivatives) differ from direct Frenet differentiation when
+$\kappa'\ne 0$. In this corpus, 30 scalar third-tangent and 30
+scalar ISO third-derivative evaluations differ. The pinned
+[Clothoid.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/Clothoid.cc)
+jerk and snap integral polynomials also differ from their documented
+squared-derivative integrals in 32 and 24 evaluations, respectively.
+Rust uses the analytic Frenet derivatives and the exact integrals
+of their squared norms; the independent finite-difference and
+Simpson integration tests adjudicate the discrepancies. Constant
+curvature and straight-line cases agree.
 
 ## Performance comparison
 

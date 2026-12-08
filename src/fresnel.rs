@@ -81,7 +81,8 @@ pub fn generalized_moments(a: f64, b: f64, c: f64) -> Result<[FresnelPair; 3], E
 }
 
 // Internally q is the coefficient of t² (half of public a). N is either
-// 1 (position only) or 3 (including moments).
+// 1 (position only) or 3 (including moments). N=5 is used only
+// for the bounded G1 fit phase in the quadrature/small-phase regimes.
 pub(crate) fn integrate<const N: usize>(q: f64, b: f64, c: f64) -> Result<[FresnelPair; N], Error> {
     if !q.is_finite() || !b.is_finite() || !c.is_finite() {
         return Err(Error::NonFiniteInput);
@@ -103,8 +104,10 @@ pub(crate) fn integrate<const N: usize>(q: f64, b: f64, c: f64) -> Result<[Fresn
         let max_rate = b.abs().max(d1.abs());
         if max_rate <= 128.0 {
             quadrature::<N>(q, b)
-        } else {
+        } else if N <= 3 {
             oscillatory::<N>(q, b, d1)
+        } else {
+            return Err(Error::NumericalRange);
         }
     };
 

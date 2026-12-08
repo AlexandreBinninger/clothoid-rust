@@ -25,6 +25,7 @@ Source layout:
 - `src/fit.rs`: normalized G¹ interpolation solver and curvature derivatives
 - `src/forward.rs`: prescribed-start-curvature forward interpolation
 - `src/constructors.rs`: two-point line and circle / three-point circle fitting
+- `src/differential.rs`: analytic curve derivatives and integral diagnostics
 - `src/g2.rs`: three-clothoid G² path and fixed-ratio fallback
 - `src/g2_upstream.rs`: upstream midpoint-parameterized three-arc solver
 - `src/g2_alternatives.rs`: upstream two-arc and clothoid–line–clothoid G² fitting
@@ -69,7 +70,8 @@ fixtures should be optional and testing-only.
 - [x] Dubins six-family shortest path and three-point heading search.
 - [x] Polyline construction, approximation, transformations and geometric queries.
 - [x] Inventory all nine upstream curve types and common operations in the [parity audit](docs/upstream-parity.md).
-- [ ] Complete public differential geometry, diagnostics, remaining list/query operations and method-level parity identified in the audit.
+- [x] Expose analytic position, heading, tangent, normal and ISO derivatives, curvature and heading diagnostics, and second-order G¹ fit sensitivities.
+- [ ] Complete remaining list/query operations and method-level parity identified in the audit.
 - [x] Implement the published open variational biarc-spline P1–P3 objectives.
 - [x] Extend variational biarcs to periodic tangent constraints.
 - [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.

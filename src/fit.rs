@@ -54,6 +54,16 @@ impl ChordFrame {
 pub(crate) fn fit_g1(start: Pose, end: Pose) -> Result<Clothoid, Error> {
     let frame = ChordFrame::new(start, end)?;
     let (delta, root) = select_root(&frame)?;
+    fit_selected(start, end, &frame, delta, root)
+}
+
+fn fit_selected(
+    start: Pose,
+    end: Pose,
+    frame: &ChordFrame,
+    delta: f64,
+    root: Root,
+) -> Result<Clothoid, Error> {
     let length = frame.chord / root.longitudinal;
     let k0 = (delta - root.a) / length;
     let dk = (2.0 * root.a / length) / length;
@@ -303,5 +313,132 @@ mod tests {
             let dl = (plus.length - minus.length) / (2. * h);
             assert!((dl - jet.length_jac[j]).abs() < 1e-9);
         }
+    }
+}
+
+/// First and second derivatives of a scalar fit parameter with respect
+/// to the initial and final endpoint headings, holding positions fixed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FitParameterDerivatives {
+    pub gradient: [f64; 2],
+    pub hessian: [[f64; 2]; 2],
+}
+
+/// A G¹ fit and analytic heading sensitivities of its physical
+/// length, initial curvature and curvature rate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct G1FitDerivatives {
+    pub curve: Clothoid,
+    pub length: FitParameterDerivatives,
+    pub initial_curvature: FitParameterDerivatives,
+    pub curvature_rate: FitParameterDerivatives,
+    /// Derivatives of A = dk L², the quadratic phase coefficient
+    /// in the generalized Fresnel convention A t²/2 + B t + C.
+    pub phase_quadratic: FitParameterDerivatives,
+    /// Derivatives of B = k0 L, the linear phase coefficient.
+    pub phase_linear: FitParameterDerivatives,
+}
+
+impl Clothoid {
+    /// Fit G¹ Hermite data and evaluate first and second derivatives
+    /// on the selected smooth angle branch. At a branch switch these
+    /// derivatives need not describe the neighboring branch.
+    pub fn fit_g1_with_derivatives(start: Pose, end: Pose) -> Result<G1FitDerivatives, Error> {
+        let frame = ChordFrame::new(start, end)?;
+        let (delta, root) = select_root(&frame)?;
+        let curve = fit_selected(start, end, &frame, delta, root)?;
+        // The normalized G1 root is restricted to |A|<=64. Thus
+        // all five moments can use the bounded quadrature regime.
+        let b = delta - root.a;
+        if b.abs().max((delta + root.a).abs()) > 128. {
+            return Err(Error::NumericalRange);
+        }
+        let m = fresnel::integrate::<5>(root.a, b, frame.phi0)?;
+        let ga = m[2].cos - m[1].cos;
+        if ga.abs() <= 1e-12 {
+            return Err(Error::NoConvergence);
+        }
+        let a_grad = [-(m[0].cos - m[1].cos) / ga, -m[1].cos / ga];
+        // Polynomial coefficients of p_i(t) = r_i(t) + A_i(t²-t).
+        let phase = [
+            [1., -1. - a_grad[0], a_grad[0]],
+            [0., 1. - a_grad[1], a_grad[1]],
+        ];
+        let mut a_hess = [[0.; 2]; 2];
+        let h = m[0].cos;
+        let h_grad = phase.map(|p| -p.iter().zip(&m).map(|(p, m)| p * m.sin).sum::<f64>());
+        let mut h_hess = [[0.; 2]; 2];
+        for i in 0..2 {
+            for j in i..2 {
+                let mut product = [0.; 5];
+                for (r, &x) in phase[i].iter().enumerate() {
+                    for (s, &y) in phase[j].iter().enumerate() {
+                        product[r + s] += x * y;
+                    }
+                }
+                let sine = product.iter().zip(&m).map(|(p, m)| p * m.sin).sum::<f64>();
+                let cosine = product.iter().zip(&m).map(|(p, m)| p * m.cos).sum::<f64>();
+                a_hess[i][j] = sine / ga;
+                a_hess[j][i] = a_hess[i][j];
+                h_hess[i][j] = -cosine - a_hess[i][j] * (m[2].sin - m[1].sin);
+                h_hess[j][i] = h_hess[i][j];
+            }
+        }
+        let mut length = FitParameterDerivatives {
+            gradient: [0.; 2],
+            hessian: [[0.; 2]; 2],
+        };
+        let mut k = length;
+        let mut dk = length;
+        let d = frame.chord;
+        let p = delta - root.a;
+        let p_grad = [-1. - a_grad[0], 1. - a_grad[1]];
+        for i in 0..2 {
+            length.gradient[i] = (-h_grad[i] / h) * curve.length();
+            k.gradient[i] = (p_grad[i] * h + p * h_grad[i]) / d;
+            dk.gradient[i] = ((2. * (a_grad[i] * h + 2. * root.a * h_grad[i]) * h) / d) / d;
+            for j in 0..2 {
+                length.hessian[i][j] =
+                    (2. * (h_grad[i] / h) * (h_grad[j] / h) - h_hess[i][j] / h) * curve.length();
+                k.hessian[i][j] = (-a_hess[i][j] * h
+                    + p_grad[i] * h_grad[j]
+                    + p_grad[j] * h_grad[i]
+                    + p * h_hess[i][j])
+                    / d;
+                dk.hessian[i][j] = (2.
+                    * (a_hess[i][j] * h * h
+                        + 2. * h * (a_grad[i] * h_grad[j] + a_grad[j] * h_grad[i])
+                        + 2. * root.a * (h_grad[i] * h_grad[j] + h * h_hess[i][j]))
+                    / d)
+                    / d;
+            }
+        }
+        let phase_quadratic = FitParameterDerivatives {
+            gradient: a_grad.map(|x| 2. * x),
+            hessian: a_hess.map(|row| row.map(|x| 2. * x)),
+        };
+        let phase_linear = FitParameterDerivatives {
+            gradient: p_grad,
+            hessian: a_hess.map(|row| row.map(|x| -x)),
+        };
+        if [length, k, dk, phase_quadratic, phase_linear]
+            .iter()
+            .any(|p| {
+                p.gradient
+                    .iter()
+                    .chain(p.hessian.iter().flatten())
+                    .any(|x| !x.is_finite())
+            })
+        {
+            return Err(Error::NumericalRange);
+        }
+        Ok(G1FitDerivatives {
+            curve,
+            length,
+            initial_curvature: k,
+            curvature_rate: dk,
+            phase_quadratic,
+            phase_linear,
+        })
     }
 }

@@ -265,6 +265,39 @@ int main(int argc, char** argv) {
         std::sort(hits.begin(),hits.end());
         out << ',' << hits.size();
         for (const auto& hit : hits) out << ',' << hit.first << ',' << hit.second;
+      } else if (type == 'E') {
+        double x0,y0,theta,k,dk,l,s,d;
+        if (!(in >> x0 >> y0 >> theta >> k >> dk >> l >> s >> d)) return 2;
+        G2lib::ClothoidCurve curve("differential_reference");
+        curve.build(x0,y0,theta,k,dk,l);
+        double thmin,thmax,kmin,kmax;
+        curve.theta_min_max(thmin,thmax);
+        curve.curvature_min_max(kmin,kmax);
+        out << ',' << curve.X_D(s) << ',' << curve.Y_D(s)
+            << ',' << curve.X_DD(s) << ',' << curve.Y_DD(s)
+            << ',' << curve.X_DDD(s) << ',' << curve.Y_DDD(s)
+            << ',' << curve.tx_DDD(s) << ',' << curve.ty_DDD(s)
+            << ',' << curve.X_ISO_D(s,d) << ',' << curve.Y_ISO_D(s,d)
+            << ',' << curve.X_ISO_DD(s,d) << ',' << curve.Y_ISO_DD(s,d)
+            << ',' << curve.X_ISO_DDD(s,d) << ',' << curve.Y_ISO_DDD(s,d)
+            << ',' << thmin << ',' << thmax << ',' << kmin << ',' << kmax
+            << ',' << curve.theta_total_variation() << ',' << curve.curvature_total_variation()
+            << ',' << curve.integral_curvature2() << ',' << curve.integral_jerk2()
+            << ',' << curve.integral_snap2();
+      } else if (type == 'Y') {
+        double x0,y0,th0,x1,y1,th1;
+        if (!(in >> x0 >> y0 >> th0 >> x1 >> y1 >> th1)) return 2;
+        G2lib::ClothoidCurve curve("g1_derivative_reference");
+        G2lib::G2derivative g;
+        if (!curve.build_G1_DD(x0,y0,th0,x1,y1,th1,g,1e-13)) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        out << ',' << g.L__L << ',' << g.L__R << ',' << g.L__LL << ',' << g.L__LR << ',' << g.L__RR
+            << ',' << g.k__L << ',' << g.k__R << ',' << g.k__LL << ',' << g.k__LR << ',' << g.k__RR
+            << ',' << g.dk__L << ',' << g.dk__R << ',' << g.dk__LL << ',' << g.dk__LR << ',' << g.dk__RR
+            << ',' << g.A__L << ',' << g.A__R << ',' << g.A__LL << ',' << g.A__LR << ',' << g.A__RR
+            << ',' << g.B__L << ',' << g.B__R << ',' << g.B__LL << ',' << g.B__LR << ',' << g.B__RR;
       } else if (type == 'A' || type == 'C' || type == 'K') {
         double x0,y0,x1,y1,x2,y2,theta;
         bool ok=false;

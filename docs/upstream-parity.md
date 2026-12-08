@@ -20,7 +20,7 @@ contains nine families. Each now has a Rust representation.
 | --- | --- | --- | --- |
 | LineSegment | `Clothoid::segment` | Exact line evaluation, queries and two-position constructor | None for core construction |
 | CircleArc | `Clothoid::circle_arc` | Exact arc evaluation, queries, G¹ initial-pose and ordered three-point fitting | Core constructors covered |
-| ClothoidCurve | `Clothoid` | Fresnel evaluation, G¹ and forward fit, geometric queries | Public fit sensitivities |
+| ClothoidCurve | `Clothoid` | Fresnel evaluation, G¹/forward fit, first/second fit sensitivities, geometric queries | Core fitting covered |
 | Biarc | `Biarc` | Balanced endpoint-pose and three-point fits | Core constructors covered |
 | BiarcList | `BiarcSpline`, `CompositeCurve` | Explicit/estimated headings; paper P1–P3 open and periodic fits | Incremental list-building and specialized range queries |
 | ClothoidList | `CompositeCurve`, `ClothoidSpline` | G¹/G² representation, explicit/estimated G¹ waypoint fits, G² Hermite and splines | Endpoint-curvature-only boundary construction, quasi-G² smoothing |
@@ -37,11 +37,11 @@ all nine families does **not** mean every construction is implemented.
 | Capability | Current port state |
 | --- | --- |
 | Position, heading, curvature, tangent, normal and length | Available through `ArcLengthCurve` and sampled states |
-| Higher position/tangent/normal derivatives (through third order), including ISO variants | Mathematical ingredients available; dedicated public derivative API missing |
+| Higher position/tangent/normal derivatives (through third order), including ISO variants | Available on primitive and composite geometry, with explicit base-parameter ISO derivatives |
 | Fresnel integrals and moments | Native Rust generalized integrals and first two weighted moments, independently tested |
 | G¹ and G² Hermite interpolation | Single clothoid, two and three clothoids, fixed outer lengths, and clothoid–line–clothoid |
 | G² spline objectives | P1/P2 and P4–P9 implemented; P3 is unsupported in the pinned C++ solver |
-| Heading/curvature extrema, variation and integrated energy | Some used internally in bounds and spline objectives; public per-curve diagnostics to expose |
+| Heading/curvature extrema, variation and integrated energy | Exposed on individual clothoids, including exact bending, jerk and snap integrals |
 | Rigid transforms, uniform scaling, trim and reversal | Available on primitive and composite geometry; specialized types delegate through their composite forms |
 | Closed curves | Periodic spline construction; generic wraparound arc-length and closed-range trimming semantics are not exposed |
 | ISO/SAE offsets | ISO regular and cusp-aware offset geometry; SAE follows by negating distance; disconnected corner offsets remain explicit errors |
@@ -61,9 +61,9 @@ queries instead of a C++ virtual base-class hierarchy.
 
 1. **Core constructors — completed:** forward clothoid fitting,
    circle/biarc three-point fitting and G¹ waypoint construction.
-2. **Public differential geometry and diagnostics:** expose
-   analytic derivatives, extrema and curvature integrals already
-   used internally by fitting and queries.
+2. **Public differential geometry and diagnostics — completed:**
+   analytic derivatives, extrema, curvature integrals and first/second
+   fit sensitivities.
 3. **List and query completion:** add prescribed endpoint-curvature
    spline construction, range-restricted projection, collision
    predicates, closed-domain behavior and quasi-G² smoothing.

@@ -110,6 +110,7 @@ fn main() -> Result<(), clothoid::Error> {
 | Area | Implemented capabilities |
 | --- | --- |
 | **Curve primitives** | Clothoid, straight segment, circle arc, biarc, polyline; position, heading, curvature, tangent and normal |
+| **Differential geometry** | Analytic position and ISO offset derivatives, heading/curvature extrema and variation, bending/jerk/snap energy, G¹ fit gradients and Hessians |
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
 | **Hermite fitting** | $G^1$ single-clothoid and forward fitting; line, circle and three-point biarc constructors; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
 | **Splines** | Multi-point $G^1$ clothoid lists; $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; local and open/periodic variational P1–P3 $G^1$ biarc splines |
@@ -299,6 +300,7 @@ optional; everyday Rust tests run offline without C++.
 | Dubins / three-point Dubins / polyline comparisons | 83 / 16 / 9 |
 | Circle constructors / three-point biarcs / G¹ lists | 34 / 45 / 5 |
 | Independent forward-fitting endpoints | 21 |
+| Differential geometry / G¹ fit sensitivity comparisons | 48 / 21 |
 
 See [numerical methods](docs/numerics.md) and the
 [upstream comparison report](docs/upstream-comparison.md) for measured
@@ -314,6 +316,7 @@ with phase convention $\frac{a}{2}t^2+bt+c$.
 | [Numerical methods](docs/numerics.md) | Generalized Fresnel integrals, precision and performance |
 | [Hermite interpolation](docs/interpolation.md) | G¹ and G² formulations and solver details |
 | [Composite curves and splines](docs/splines.md) | Global indexing, natural/clamped/periodic splines |
+| [Differential geometry](docs/differential.md) | Derivatives, curvature variation and energies, fit sensitivities |
 | [Feature-parity audit](docs/upstream-parity.md) | Nine upstream curve families, capability inventory and remaining work |
 | [Dubins and polylines](docs/path-families.md) | Bounded-curvature paths and tolerance-based approximation |
 | [Geometric operations](docs/geometry.md) | Transformations, bounds, offsets, projections, intersections and biarcs |

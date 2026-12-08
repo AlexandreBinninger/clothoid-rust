@@ -1287,3 +1287,123 @@ fn upstream_g1_list_comparison() {
     assert_eq!(count, 5);
     println!("G1 lists: {count} cases; max segment parameter difference {max:e}");
 }
+
+#[test]
+fn upstream_differential_geometry_comparison() {
+    let mut count = 0;
+    let mut max = 0.0_f64;
+    let mut jerk_mismatch = 0;
+    let mut tangent_third_mismatch = 0;
+    let mut iso_third_mismatch = 0;
+    let mut snap_mismatch = 0;
+    for line in include_str!("data/upstream_differential.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        let curve = Clothoid::new(
+            Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+            f(&v, 3),
+            f(&v, 4),
+            f(&v, 5),
+        )
+        .unwrap();
+        let d = curve.derivatives_at(f(&v, 6)).unwrap();
+        let offset = curve.offset_derivatives_at(f(&v, 6), f(&v, 7)).unwrap();
+        let mut values: Vec<f64> = d
+            .position_derivatives
+            .into_iter()
+            .chain(offset.derivatives)
+            .flat_map(|p| [p.x, p.y])
+            .collect();
+        values.extend(curve.heading_change_range().unwrap());
+        values.extend(curve.curvature_range().unwrap());
+        values.extend([
+            curve.heading_total_variation().unwrap(),
+            curve.curvature_total_variation().unwrap(),
+            curve.integral_curvature2().unwrap(),
+        ]);
+        let mut tangent_mismatch = false;
+        let mut iso_mismatch = false;
+        for (i, a) in values.into_iter().enumerate() {
+            let error = (a - f(&v, 8 + i)).abs();
+            if (i == 6 || i == 7) && curve.curvature_rate() != 0. {
+                if error > 1e-10 {
+                    tangent_mismatch = true;
+                }
+            } else if (i == 12 || i == 13) && curve.curvature_rate() != 0. {
+                if error > 1e-10 {
+                    iso_mismatch = true;
+                }
+            } else {
+                max = max.max(error);
+                assert!(error < 1e-10, "{v:?}: {i}, {a:e}, {error:e}");
+            }
+        }
+        if tangent_mismatch {
+            tangent_third_mismatch += 1;
+        }
+        if iso_mismatch {
+            iso_third_mismatch += 1;
+        }
+        if (curve.integral_jerk2().unwrap() - f(&v, 29)).abs() > 1e-10 {
+            assert_ne!(curve.curvature_rate(), 0.);
+            jerk_mismatch += 1;
+        }
+        if (curve.integral_snap2().unwrap() - f(&v, 30)).abs() > 1e-10 {
+            assert_ne!(curve.curvature_rate(), 0.);
+            snap_mismatch += 1;
+        }
+        count += 1;
+    }
+    assert_eq!(count, 48);
+    println!(
+        "Differential geometry: {count} cases; maximum derivative/extrema/variation/bending difference {max:e}; upstream third tangent mismatches {tangent_third_mismatch}, scalar ISO third mismatches {iso_third_mismatch}, jerk mismatches {jerk_mismatch}, snap mismatches {snap_mismatch}"
+    );
+}
+
+#[test]
+fn upstream_g1_fit_derivatives_comparison() {
+    let mut count = 0;
+    let mut max = 0.0_f64;
+    for line in include_str!("data/upstream_g1_derivatives.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        let fit = Clothoid::fit_g1_with_derivatives(
+            Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+            Pose::new(f(&v, 3), f(&v, 4), f(&v, 5)),
+        )
+        .unwrap();
+        let params = [
+            fit.length,
+            fit.initial_curvature,
+            fit.curvature_rate,
+            fit.phase_quadratic,
+            fit.phase_linear,
+        ];
+        for (i, p) in params.into_iter().enumerate() {
+            for (j, a) in [
+                p.gradient[0],
+                p.gradient[1],
+                p.hessian[0][0],
+                p.hessian[0][1],
+                p.hessian[1][1],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let d = (a - f(&v, 6 + 5 * i + j)).abs();
+                assert!(
+                    d < 1e-8,
+                    "{v:?}: parameter {i}, derivative {j}, {a:e}, diff {d:e}"
+                );
+                max = max.max(d);
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, 21);
+    println!("G1 fit sensitivities: {count} cases; max first/second derivative difference {max:e}");
+}
