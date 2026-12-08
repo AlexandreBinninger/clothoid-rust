@@ -69,6 +69,8 @@ The following endpoint conditions are supported:
 | API | Boundary condition |
 | --- | --- |
 | `interpolate` | Open, zero endpoint curvature (natural) |
+| `interpolate_with_curvatures` | Open, specified signed endpoint curvatures, free headings |
+| `interpolate_with_endpoint_states` | Specified endpoint headings and curvatures, Hermite outer intervals |
 | `interpolate_clamped` | Open, specified initial and final headings (P1-type) |
 | `interpolate_periodic` | Closed, matching position, tangent and curvature (P2-type) |
 | `from_samples` | Prescribed position, tangent and curvature at every waypoint |
@@ -100,8 +102,57 @@ boundary conditions:
 | Condition | Equations |
 | --- | --- |
 | Natural | $\kappa_0^{\mathrm{start}}=\kappa_{n-1}^{\mathrm{end}}=0$ |
+| Prescribed curvature | $\kappa_0^{\mathrm{start}}=\kappa_{\mathrm{start}},\quad\kappa_{n-1}^{\mathrm{end}}=\kappa_{\mathrm{end}}$ |
 | Clamped (P1-type) | $\theta_0=\theta_{\mathrm{start}},\quad\theta_n=\theta_{\mathrm{end}}$ |
 | Periodic (P2-type) | $\theta_0=\theta_n\pmod{2\pi},\quad\kappa_{n-1}^{\mathrm{end}}=\kappa_0^{\mathrm{start}}$ |
+
+### Prescribing complete endpoint states
+
+Upstream `ClothoidList::build_G2` with two endpoint poses and curvatures
+first solves the clamped problem and then replaces the outer waypoint
+intervals with three-clothoid G² Hermite fits. The Rust
+`interpolate_with_endpoint_states` uses the same construction,
+including the original interior single-clothoid intervals when the
+clamped solver succeeds directly. Two points need only one G² Hermite
+connection. In contrast, `interpolate_with_curvatures` leaves endpoint
+headings free and solves the two nonzero curvature boundary equations
+directly; it generalizes the natural boundary condition.
+
+### Quasi-G² smoothing of an existing list
+
+![Original and smoothed G1 clothoid lists through the same waypoints; the curvature profile changes from jumps to continuous joins](assets/quasi-g2-smoothing.svg)
+
+The original authors' `smooth_quasi_G2` algorithm alternates odd and even
+knots, holding neighboring headings fixed and refitting the two meeting
+clothoids. At each join, the scalar equation is
+
+$$
+F_i(\theta_i)=\kappa_{i-1}^{\mathrm{end}}(\theta_i)
+-\kappa_i^{\mathrm{start}}(\theta_i)=0.
+$$
+
+Rust uses a safeguarded Newton iteration with analytic curvature
+sensitivities. It preserves waypoint positions and open endpoint
+headings, includes the closing join for a G¹-closed list, and reports
+the actual post-sweep residual
+$\max_i |F_i(\theta_i)|$ in inverse length units.
+
+```rust
+use clothoid::{CompositeCurve, Point};
+
+let points = [
+    Point::new(0., 0.), Point::new(1., 0.5),
+    Point::new(2.5, 1.2), Point::new(4., 0.3),
+    Point::new(5., 0.6),
+];
+let list = CompositeCurve::interpolate_g1(&points).unwrap();
+let smoothed = list.smooth_quasi_g2(100, 1e-9).unwrap();
+assert!(smoothed.converged);
+```
+
+A finite sweep budget can leave a nonzero residual. The returned immutable
+list is validated as G¹ regardless of convergence, and its accumulated
+arc lengths are rebuilt from the refitted segments.
 
 ### Differentiate the G¹ solver rather than approximate it
 

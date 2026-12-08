@@ -57,6 +57,7 @@ mod polyline;
 mod projection;
 mod projection_windows;
 mod query;
+mod range_query;
 mod spline;
 
 pub use aabb::AabbTree;
@@ -75,7 +76,8 @@ pub use intersection::Intersection;
 pub use offset::{CompositeOffsetCurve, OffsetCurve};
 pub use polyline::PolyLine;
 pub use projection::Projection;
-pub use spline::{ClothoidSpline, SplineBoundary, SplineMethod, SplineObjective};
+pub use range_query::SegmentProjection;
+pub use spline::{ClothoidSpline, SmoothingResult, SplineBoundary, SplineMethod, SplineObjective};
 
 /// Errors returned by curve construction, evaluation and fitting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

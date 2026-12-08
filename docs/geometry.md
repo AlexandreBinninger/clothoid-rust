@@ -471,6 +471,52 @@ adaptation of the authors' published formulation; its arc geometry
 is checked against the original library. See the
 [comparison report](upstream-comparison.md#variational-biarcs).
 
+## Restricted list queries and closed domains
+
+A bounded nearest-point search minimizes
+
+$$
+\min_{s\in[a,b]}\|\mathbf C(s)-\mathbf q\|.
+$$
+
+`Clothoid::project_in_range` and `CompositeCurve::project_in_range`
+clip the active intervals before projection, including both endpoints.
+The list operation returns a `SegmentProjection` with the original
+segment index and global arc length, not a parameter relative to the
+trimmed interval. Equal endpoints select one point. The inclusive
+index-based `project_in_segments` searches entire selected segments.
+
+```rust
+use clothoid::{Clothoid, CompositeCurve, Continuity, Point, Pose};
+
+let a = Clothoid::segment(Pose::new(0., 0., 0.), 2.).unwrap();
+let b = Clothoid::segment(a.end().unwrap().pose, 3.).unwrap();
+let list = CompositeCurve::new([a, b], Continuity::G2).unwrap();
+let hit = list.project_in_range(Point::new(4., 1.), 0.5, 3.).unwrap();
+assert_eq!(hit.segment_index, 1);
+assert_eq!(hit.projection.s, 3.);
+```
+
+Descending range endpoints or indices traverse the seam only for a
+geometrically closed list. Ordinary arc-length sampling remains strict.
+`sample_wrapped` explicitly evaluates a closed list at
+$s\bmod L$; `trimmed_closed` permits a seam-crossing trim when the
+closing join satisfies the list's continuity requirement.
+
+`find_st` and `find_st_in_segments` implement normal-coordinate
+queries inspired by upstream `findST1`, accepting only a selected
+segment's orthogonal closest point. A nonorthogonal boundary minimum
+does not satisfy $\mathbf q=\mathbf C(s)+t\mathbf N(s)$ and is therefore
+not accepted. Unlike the pinned C++ legacy boolean implementation,
+Rust returns `None` if no selected segment meets that criterion.
+
+Use `collides` or `collides_with_tolerance` when only a boolean answer
+is needed. They include non-isolated overlap as a collision; the
+isolated-intersection API continues to report it explicitly as an error.
+Composite base and offset curves can stop the AABB traversal after
+the first confirmed intersecting or overlapping segment pair.
+Numerical limits remain errors rather than silently returning false.
+
 ## Validation and citations
 
 The test suite includes analytical line/circle cases, inflections,

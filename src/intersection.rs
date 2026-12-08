@@ -845,3 +845,85 @@ impl CompositeOffsetCurve {
         Ok(hits)
     }
 }
+
+// Boolean collision includes coincident intervals, unlike the isolated
+// intersection API. Keep numerical/query-limit failures distinguishable.
+macro_rules! collision_predicate {
+    ($curve:ty) => {
+        impl $curve {
+            /// Whether these curves touch or overlap, including non-isolated contacts.
+            /// Uses the default length-scaled spatial tolerance.
+            pub fn collides(&self, other: &Self) -> Result<bool, Error> {
+                self.collides_with_tolerance(
+                    other,
+                    default_tolerance(self.length().max(other.length())),
+                )
+            }
+
+            /// Boolean collision with an explicit positive spatial tolerance.
+            /// Unresolved numerical configurations remain errors, not false.
+            pub fn collides_with_tolerance(
+                &self,
+                other: &Self,
+                tolerance: f64,
+            ) -> Result<bool, Error> {
+                match self.intersections_with_tolerance(other, tolerance) {
+                    Ok(hits) => Ok(!hits.is_empty()),
+                    Err(Error::NonIsolatedIntersection) => Ok(true),
+                    Err(e) => Err(e),
+                }
+            }
+        }
+    };
+}
+collision_predicate!(Clothoid);
+
+collision_predicate!(OffsetCurve);
+
+impl CompositeCurve {
+    /// Whether the lists touch or overlap, stopping after a confirmed pair.
+    pub fn collides(&self, other: &Self) -> Result<bool, Error> {
+        self.collides_with_tolerance(other, default_tolerance(self.length().max(other.length())))
+    }
+    /// Boolean collision with an explicit positive spatial tolerance.
+    pub fn collides_with_tolerance(&self, other: &Self, tolerance: f64) -> Result<bool, Error> {
+        check_tolerance(tolerance)?;
+        let left = self.spatial_index()?;
+        let right = other.spatial_index()?;
+        let bounds = self.bounding_box()?.union(&other.bounding_box()?);
+        let margin = tolerance
+            .max(4. * bounds.rounding_margin(self.length().max(other.length()).max(tolerance)));
+        left.visit_overlaps_until(right, margin, |i, j| {
+            self.segments()[i].collides_with_tolerance(&other.segments()[j], tolerance)
+        })
+    }
+}
+
+impl CompositeOffsetCurve {
+    /// Whether the offset lists touch or overlap, stopping after a confirmed pair.
+    pub fn collides(&self, other: &Self) -> Result<bool, Error> {
+        self.collides_with_tolerance(other, default_tolerance(self.length().max(other.length())))
+    }
+    /// Boolean collision with an explicit positive spatial tolerance.
+    pub fn collides_with_tolerance(&self, other: &Self, tolerance: f64) -> Result<bool, Error> {
+        check_tolerance(tolerance)?;
+        let tree = |c: &Self| -> Result<AabbTree, Error> {
+            Ok(AabbTree::from_boxes(
+                &c.segments()
+                    .iter()
+                    .map(OffsetCurve::bounding_box)
+                    .collect::<Result<Vec<_>, _>>()?,
+            ))
+        };
+        let (left, right) = (tree(self)?, tree(other)?);
+        let bounds = left
+            .bounding_box()
+            .ok_or(Error::EmptyCurve)?
+            .union(&right.bounding_box().ok_or(Error::EmptyCurve)?);
+        let margin = tolerance
+            .max(4. * bounds.rounding_margin(self.length().max(other.length()).max(tolerance)));
+        left.visit_overlaps_until(&right, margin, |i, j| {
+            self.segments()[i].collides_with_tolerance(&other.segments()[j], tolerance)
+        })
+    }
+}

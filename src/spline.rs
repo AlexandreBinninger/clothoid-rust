@@ -12,7 +12,9 @@ use crate::{
     fit_g2,
 };
 
+mod smoothing;
 mod variational;
+pub use smoothing::SmoothingResult;
 pub use variational::SplineObjective;
 
 /// Endpoint conditions for a waypoint-interpolating clothoid spline.
@@ -20,6 +22,11 @@ pub use variational::SplineObjective;
 pub enum SplineBoundary {
     /// Zero curvature at the two open endpoints.
     Natural,
+    /// Prescribed signed curvatures at the two open endpoints.
+    Curvature {
+        start_curvature: f64,
+        end_curvature: f64,
+    },
     /// Prescribed tangent directions at the two open endpoints (radians).
     Clamped {
         start_heading: f64,
@@ -73,6 +80,74 @@ impl ClothoidSpline {
                 end_heading,
             },
         )
+    }
+
+    /// Fit an open spline with prescribed endpoint curvatures and free headings.
+    pub fn interpolate_with_curvatures(
+        points: &[Point],
+        start_curvature: f64,
+        end_curvature: f64,
+    ) -> Result<Self, Error> {
+        Self::interpolate_with_boundary(
+            points,
+            SplineBoundary::Curvature {
+                start_curvature,
+                end_curvature,
+            },
+        )
+    }
+
+    /// Fit a G² spline with prescribed heading and curvature at both endpoints.
+    ///
+    /// Like upstream ClothoidList::build_G2, solve the clamped spline first
+    /// and replace its outer intervals by G² Hermite connections. A two-point
+    /// input uses one Hermite connection directly.
+    pub fn interpolate_with_endpoint_states(
+        points: &[Point],
+        start_heading: f64,
+        start_curvature: f64,
+        end_heading: f64,
+        end_curvature: f64,
+    ) -> Result<Self, Error> {
+        if !start_curvature.is_finite() || !end_curvature.is_finite() {
+            return Err(Error::NonFiniteInput);
+        }
+        if points.len() < 2 {
+            return Err(Error::InsufficientPoints);
+        }
+        let start = CurveSample {
+            pose: Pose {
+                position: points[0],
+                heading: start_heading,
+            },
+            curvature: start_curvature,
+        };
+        let end = CurveSample {
+            pose: Pose {
+                position: points[points.len() - 1],
+                heading: end_heading,
+            },
+            curvature: end_curvature,
+        };
+        if points.len() == 2 {
+            return Self::from_samples(&[start, end]);
+        }
+        let base = Self::interpolate_clamped(points, start_heading, end_heading)?;
+        let mut segments = Vec::new();
+        let mut indices = Vec::new();
+        let first_end = base.waypoint_s[1];
+        let last_start = base.waypoint_s[points.len() - 2];
+        segments.extend_from_slice(fit_g2(start, base.sample(first_end)?)?.segments());
+        indices.push(segments.len() - 1);
+        for pair in base.waypoint_s[1..points.len() - 1].windows(2) {
+            let (left, _) = base.curve.locate(pair[0])?;
+            let (right, _) = base.curve.locate(pair[1])?;
+            segments.extend_from_slice(&base.segments()[left + 1..=right]);
+            indices.push(segments.len() - 1);
+        }
+        segments.extend_from_slice(fit_g2(base.sample(last_start)?, end)?.segments());
+        indices.push(segments.len() - 1);
+        Self::assemble(segments, &indices, SplineMethod::Hermite)
     }
 
     /// Fit a closed G² spline. At least three distinct consecutive input
@@ -278,6 +353,14 @@ impl<'a> Problem<'a> {
         {
             return Err(Error::NonFiniteInput);
         }
+        if let SplineBoundary::Curvature {
+            start_curvature,
+            end_curvature,
+        } = boundary
+            && (!start_curvature.is_finite() || !end_curvature.is_finite())
+        {
+            return Err(Error::NonFiniteInput);
+        }
         let count = points.len() - usize::from(!closed);
         let mut chords = Vec::with_capacity(count);
         for i in 0..count {
@@ -309,6 +392,17 @@ impl<'a> Problem<'a> {
         (self.chords[(knot + n - 1) % n], self.chords[knot % n])
     }
 
+    fn endpoint_curvatures(&self) -> Option<(f64, f64)> {
+        match self.boundary {
+            SplineBoundary::Natural => Some((0., 0.)),
+            SplineBoundary::Curvature {
+                start_curvature,
+                end_curvature,
+            } => Some((start_curvature, end_curvature)),
+            _ => None,
+        }
+    }
+
     fn initial_headings(&self) -> Vec<f64> {
         let n = self.points.len();
         let mut theta = vec![0.0; n];
@@ -332,6 +426,10 @@ impl<'a> Problem<'a> {
                 // Small-angle zero-endpoint-curvature boundary guess.
                 theta[0] = first - 0.5 * relative_angle(theta[1], first);
                 theta[n - 1] = last - 0.5 * relative_angle(theta[n - 2], last);
+            }
+            if let Some((start, end)) = self.endpoint_curvatures() {
+                theta[0] -= 0.25 * start * self.chords[0].length;
+                theta[n - 1] += 0.25 * end * self.chords[n - 2].length;
             }
             if let SplineBoundary::Clamped {
                 start_heading,
@@ -368,12 +466,14 @@ impl<'a> Problem<'a> {
         for r in 0..count {
             let i = r + offset;
             if !self.closed && i == 0 {
-                sys.residual[r] = jets[0].kappa[0];
+                sys.residual[r] = jets[0].kappa[0]
+                    - self.endpoint_curvatures().unwrap().0 * self.chords[0].length;
                 sys.diag[r] = jets[0].jac[0][0];
                 sys.upper[r] = jets[0].jac[0][1];
             } else if !self.closed && i == n - 1 {
                 let jet = &jets[i - 1];
-                sys.residual[r] = jet.kappa[1];
+                sys.residual[r] = jet.kappa[1]
+                    - self.endpoint_curvatures().unwrap().1 * self.chords[i - 1].length;
                 sys.lower[r] = jet.jac[1][0];
                 sys.diag[r] = jet.jac[1][1];
             } else {
@@ -391,6 +491,9 @@ impl<'a> Problem<'a> {
                 sys.diag[r] = wl * left.jac[1][1] - wr * right.jac[0][0];
                 sys.upper[r] = -wr * right.jac[0][1];
             }
+        }
+        if sys.residual.iter().any(|x| !x.is_finite()) {
+            return Err(Error::NumericalRange);
         }
         Ok(sys)
     }
@@ -464,9 +567,10 @@ impl<'a> Problem<'a> {
         if self.closed && !spline.curve.is_closed(Continuity::G2)? {
             return Err(Error::NoConvergence);
         }
-        if self.boundary == SplineBoundary::Natural
-            && (spline.start().curvature.abs() * self.chords[0].length > 1e-10
-                || spline.end()?.curvature.abs() * self.chords[self.chords.len() - 1].length
+        if let Some((start, end)) = self.endpoint_curvatures()
+            && ((spline.start().curvature - start).abs() * self.chords[0].length > 1e-10
+                || (spline.end()?.curvature - end).abs()
+                    * self.chords[self.chords.len() - 1].length
                     > 1e-10)
         {
             return Err(Error::NoConvergence);
@@ -483,8 +587,8 @@ impl<'a> Problem<'a> {
                 let turn = relative_angle(after.direction, before.direction);
                 let scale = before.length.max(after.length);
                 (2.0 * turn / (before.length / scale + after.length / scale)) / scale
-            } else if self.boundary == SplineBoundary::Natural {
-                0.0
+            } else if let Some((start, end)) = self.endpoint_curvatures() {
+                if i == 0 { start } else { end }
             } else {
                 // For clamped endpoints, use the nearest G¹ segment's
                 // curvature when available, otherwise a zero estimate.

@@ -1407,3 +1407,114 @@ fn upstream_g1_fit_derivatives_comparison() {
     assert_eq!(count, 21);
     println!("G1 fit sensitivities: {count} cases; max first/second derivative difference {max:e}");
 }
+
+#[test]
+fn upstream_list_completion_comparison() {
+    use clothoid::{ClothoidSpline, CompositeCurve, Point};
+    let mut worst: f64 = 0.;
+    let mut count = 0;
+    let mut range_bug = 0;
+    let mut missing_index = 0;
+    let mut stale_length = 0;
+    for row in include_str!("data/upstream_list_completion.csv")
+        .lines()
+        .skip(1)
+    {
+        let fields: Vec<_> = row.split(',').collect();
+        let mode = f(&fields, 0) as usize;
+        let points: Vec<_> = fields[1]
+            .split(';')
+            .map(|p| {
+                let xy: Vec<_> = p.split(':').collect();
+                Point::new(f(&xy, 0), f(&xy, 1))
+            })
+            .collect();
+        let args: Vec<f64> = fields[2]
+            .split(';')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.parse().unwrap())
+            .collect();
+        assert_eq!(fields[3], "ok");
+        let cpp: Vec<f64> = fields[4].split(';').map(|s| s.parse().unwrap()).collect();
+        if mode <= 1 {
+            let curve = if mode == 0 {
+                ClothoidSpline::interpolate_with_endpoint_states(
+                    &points, args[0], args[1], args[2], args[3],
+                )
+                .unwrap()
+                .into_composite()
+            } else {
+                let result = CompositeCurve::interpolate_g1(&points)
+                    .unwrap()
+                    .smooth_quasi_g2(200, 1e-12)
+                    .unwrap();
+                assert!(result.converged);
+                result.curve
+            };
+            assert_eq!(curve.segments().len(), cpp[1] as usize);
+            let sum = cpp[2..]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|r| r[0])
+                .sum::<f64>();
+            if mode == 1 && (sum - cpp[0]).abs() > 1e-8 {
+                stale_length += 1;
+            } else {
+                assert!((sum - cpp[0]).abs() < 1e-8);
+            }
+            let mut error = (curve.length() - sum).abs();
+            for (c, r) in curve
+                .segments()
+                .iter()
+                .zip(cpp[2..].as_chunks::<4>().0.iter())
+            {
+                error = error
+                    .max((c.length() - r[0]).abs())
+                    .max((c.initial_curvature() - r[1]).abs())
+                    .max((c.curvature_rate() - r[2]).abs())
+                    .max(heading_error(c.start().heading, r[3]));
+            }
+            assert!(error < 5e-8, "mode {mode}, error {error}: {row}");
+            worst = worst.max(error);
+        } else {
+            let curve = CompositeCurve::interpolate_g1(&points).unwrap();
+            let q = Point::new(args[0], args[1]);
+            let p = if mode == 2 {
+                curve.project_in_range(q, args[2], args[3]).unwrap()
+            } else {
+                curve
+                    .project_in_segments(q, args[2] as usize, args[3] as usize)
+                    .unwrap()
+            };
+            if mode == 2 && (cpp[0] < args[2] || cpp[0] > args[3]) {
+                range_bug += 1;
+                assert!((p.projection.s - args[3]).abs() < 1e-12);
+            } else {
+                let a = p.projection;
+                let err = (a.s - cpp[0])
+                    .abs()
+                    .max((a.point.x - cpp[1]).abs())
+                    .max((a.point.y - cpp[2]).abs())
+                    .max((a.distance - cpp[3]).abs())
+                    .max((a.lateral - cpp[4]).abs());
+                assert!(err < 5e-8, "mode {mode}, error {err}: {row}");
+                worst = worst.max(err);
+                if cpp[5] >= 0. {
+                    assert_eq!(p.segment_index, cpp[5] as usize);
+                } else {
+                    missing_index += 1;
+                    assert_eq!(p.segment_index, 0);
+                }
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(
+        (count, range_bug, missing_index, stale_length),
+        (22, 1, 4, 3)
+    );
+    println!(
+        "List completion: {count} cases, one C++ out-of-range projection, four unassigned indices, three stale cumulative lengths; matching cases max error {worst:e}"
+    );
+}

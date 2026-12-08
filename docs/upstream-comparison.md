@@ -349,6 +349,42 @@ of their squared norms; the independent finite-difference and
 Simpson integration tests adjudicate the discrepancies. Constant
 curvature and straight-line cases agree.
 
+## Endpoint states, quasi-G² smoothing and restricted list queries
+
+The 22 frozen cases in `upstream_list_completion.csv` come from
+`ClothoidList::build_G2`, `smooth_quasi_G2`, and the segment-index
+and arc-length restricted closest-point methods. Regenerate them with:
+
+```sh
+python3 scripts/upstream/generate_list_completion.py /tmp/clothoid-upstream-build/reference
+```
+
+The four endpoint-state constructions, four smoothed lists (comparing
+their individual arc lengths, curvatures, curvature rates and headings)
+and 13 in-range projections agree with the original authors' reference
+within a maximum absolute difference of $5.05\times10^{-10}$ across
+the compared quantities.
+
+The pinned [ClothoidList.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/ClothoidList.cc)
+has three bookkeeping discrepancies in the corpus:
+
+- After smoothing, the aggregate list length is stale for three
+  nonstraight lists, although their individual segment lengths agree.
+- The same-segment arc-length query does not assign its output segment
+  index (four cases).
+- The multi-segment query can include the untrimmed final segment:
+  for $s\in[0.2,2.3]$ on a horizontal line and query $(3.9,0.5)$,
+  upstream returns $s=3$, while the correct constrained minimum is $s=2.3$.
+
+Rust rebuilds cumulative lengths after refitting, reports a valid
+segment index and clips each candidate to the selected range.
+Closed smoothing processes the last-to-first join in traversal order,
+and the reported residual is recomputed after each sweep.
+Independent tests cover seam crossing, normal-coordinate rejection
+at nonorthogonal boundary minima, prescribed nonzero curvatures on a
+known spiral, collisions including overlaps, and the two-point
+endpoint-state construction.
+
 ## Performance comparison
 
 After building the test adapter, run:

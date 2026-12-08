@@ -378,3 +378,97 @@ fn variational_collinear_and_invalid_inputs() {
         Err(Error::CoincidentEndpoints)
     );
 }
+
+#[test]
+fn prescribed_curvature_reconstructs_known_spiral() {
+    let original = Clothoid::new(Pose::new(2., -1., -0.3), 0.2, -0.07, 6.).unwrap();
+    let parameters = [0., 0.8, 2., 2.5, 4.3, 6.];
+    let points: Vec<_> = parameters
+        .iter()
+        .map(|&s| original.position_at(s).unwrap())
+        .collect();
+    let spline = ClothoidSpline::interpolate_with_curvatures(&points, 0.2, -0.22).unwrap();
+    assert_eq!(spline.method(), SplineMethod::SingleClothoid);
+    verify_waypoints(&spline, &points, 1e-10);
+    for (&s, &t) in spline.waypoint_parameters().iter().zip(&parameters) {
+        close(s, t, 1e-10);
+        close(
+            spline.sample(s).unwrap().curvature,
+            original.curvature_at(t).unwrap(),
+            1e-10,
+        );
+    }
+    assert_eq!(
+        ClothoidSpline::interpolate_with_curvatures(&points, f64::NAN, 0.),
+        Err(Error::NonFiniteInput)
+    );
+}
+
+#[test]
+fn endpoint_states_keep_all_waypoints() {
+    let points = [
+        Point::new(0., 0.),
+        Point::new(1., 0.5),
+        Point::new(2.5, 1.2),
+        Point::new(4., 0.3),
+        Point::new(5., 0.6),
+    ];
+    for n in 2..=points.len() {
+        let spline =
+            ClothoidSpline::interpolate_with_endpoint_states(&points[..n], 0.3, 0.1, -0.15, -0.2)
+                .unwrap();
+        verify_waypoints(&spline, &points[..n], 1e-9);
+        close(spline.start().pose.heading, 0.3, 1e-10);
+        close(spline.start().curvature, 0.1, 1e-10);
+        close((spline.end().unwrap().pose.heading + 0.15).sin(), 0., 1e-10);
+        close(spline.end().unwrap().curvature, -0.2, 1e-10);
+    }
+}
+
+#[test]
+fn quasi_g2_refits_open_and_closed_lists() {
+    use clothoid::CompositeCurve;
+    let points = [
+        Point::new(0., 0.),
+        Point::new(2., 0.),
+        Point::new(3., 1.),
+        Point::new(2., 3.),
+        Point::new(0., 2.),
+        Point::new(-0.5, 0.8),
+        Point::new(0., 0.),
+    ];
+    for n in [6, 7] {
+        let original = CompositeCurve::interpolate_g1(&points[..n]).unwrap();
+        let before = original.smooth_quasi_g2(0, 1e-10).unwrap();
+        assert!(before.max_curvature_jump > 1e-3);
+        let partial = original.smooth_quasi_g2(1, 1e-10).unwrap();
+        assert!(partial.max_curvature_jump < before.max_curvature_jump);
+        let result = original.smooth_quasi_g2(100, 1e-10).unwrap();
+        assert!(result.converged, "{result:?}");
+        assert!(result.max_curvature_jump <= 1e-10);
+        assert_eq!(result.curve.segments().len(), n - 1);
+        for (&point, segment) in points.iter().zip(result.curve.segments()) {
+            point_close(point, segment.start().position, 1e-11);
+        }
+        point_close(
+            result.curve.end().unwrap().pose.position,
+            points[n - 1],
+            1e-11,
+        );
+        if n == 7 {
+            assert!(result.curve.is_closed(Continuity::G2).unwrap());
+        } else {
+            close(
+                (original.start().pose.heading - result.curve.start().pose.heading).sin(),
+                0.,
+                1e-12,
+            );
+            close(
+                (original.end().unwrap().pose.heading - result.curve.end().unwrap().pose.heading)
+                    .sin(),
+                0.,
+                1e-12,
+            );
+        }
+    }
+}

@@ -359,6 +359,45 @@ int main(int argc, char** argv) {
           out << ',' << c.length() << ',' << c.kappa_begin() << ',' << c.dkappa()
               << ',' << c.theta_begin();
         }
+      } else if (type == 'Z') {
+        int mode,n;
+        if (!(in >> mode >> n) || n<2) return 2;
+        std::vector<double> x(n),y(n);
+        for (int i=0;i<n;++i) if (!(in >> x[i] >> y[i])) return 2;
+        G2lib::ClothoidList curve("list_completion_reference");
+        bool ok;
+        if (mode==0) {
+          double th0,k0,th1,k1;
+          if (!(in >> th0 >> k0 >> th1 >> k1)) return 2;
+          ok=curve.build_G2(n,x.data(),y.data(),th0,k0,th1,k1);
+        } else {
+          ok=curve.build_G1(n,x.data(),y.data());
+          if (mode==1) {
+            double jump=0;
+            ok=ok && curve.smooth_quasi_G2(200,1e-12,jump);
+          }
+        }
+        if (!ok) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        if (mode<=1) {
+          out << ',' << curve.length() << ',' << curve.num_segments();
+          for (int i=0;i<curve.num_segments();++i) {
+            const auto& c=curve.get(i);
+            out << ',' << c.length() << ',' << c.kappa_begin() << ',' << c.dkappa()
+                << ',' << c.theta_begin();
+          }
+        } else {
+          double qx,qy,a,b,px,py,ps,t,d;
+          int index=-1;
+          if (!(in >> qx >> qy >> a >> b)) return 2;
+          if (mode==2)
+            curve.closest_point_in_s_range_ISO(qx,qy,a,b,px,py,ps,t,d,index);
+          else
+            curve.closest_point_in_range_ISO(qx,qy,int(a),int(b),px,py,ps,t,d,index);
+          out << ',' << ps << ',' << px << ',' << py << ',' << d << ',' << t << ',' << index;
+        }
       } else if (type == 'U') {
         double x0,y0,th0,x1,y1,th1,k;
         if (!(in >> x0 >> y0 >> th0 >> x1 >> y1 >> th1 >> k)) return 2;

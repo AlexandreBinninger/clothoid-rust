@@ -248,8 +248,22 @@ impl AabbTree {
         margin: f64,
         mut visit: impl FnMut(usize, usize) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        self.visit_overlaps_until(other, margin, |i, j| {
+            visit(i, j)?;
+            Ok(false)
+        })?;
+        Ok(())
+    }
+
+    /// Stop traversal immediately when a candidate visitor confirms a hit.
+    pub(crate) fn visit_overlaps_until(
+        &self,
+        other: &Self,
+        margin: f64,
+        mut visit: impl FnMut(usize, usize) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
         let (Some(a), Some(b)) = (self.root, other.root) else {
-            return Ok(());
+            return Ok(false);
         };
         let mut stack = vec![(a, b)];
         while let Some((ai, bi)) = stack.pop() {
@@ -263,8 +277,10 @@ impl AabbTree {
                     for left in &self.entries[sa..ea] {
                         let bounds = expanded(&left.bounds, margin);
                         for right in &other.entries[sb..eb] {
-                            if bounds.intersects(&right.bounds) {
-                                visit(left.original, right.original)?;
+                            if bounds.intersects(&right.bounds)
+                                && visit(left.original, right.original)?
+                            {
+                                return Ok(true);
                             }
                         }
                     }
@@ -297,7 +313,7 @@ impl AabbTree {
                 }
             }
         }
-        Ok(())
+        Ok(false)
     }
 }
 

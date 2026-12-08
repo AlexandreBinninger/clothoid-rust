@@ -22,8 +22,8 @@ contains nine families. Each now has a Rust representation.
 | CircleArc | `Clothoid::circle_arc` | Exact arc evaluation, queries, G¹ initial-pose and ordered three-point fitting | Core constructors covered |
 | ClothoidCurve | `Clothoid` | Fresnel evaluation, G¹/forward fit, first/second fit sensitivities, geometric queries | Core fitting covered |
 | Biarc | `Biarc` | Balanced endpoint-pose and three-point fits | Core constructors covered |
-| BiarcList | `BiarcSpline`, `CompositeCurve` | Explicit/estimated headings; paper P1–P3 open and periodic fits | Incremental list-building and specialized range queries |
-| ClothoidList | `CompositeCurve`, `ClothoidSpline` | G¹/G² representation, explicit/estimated G¹ waypoint fits, G² Hermite and splines | Endpoint-curvature-only boundary construction, quasi-G² smoothing |
+| BiarcList | `BiarcSpline`, `CompositeCurve` | Explicit/estimated headings; paper P1–P3 open and periodic fits | Incremental list-building; shared range queries available |
+| ClothoidList | `CompositeCurve`, `ClothoidSpline` | G¹/G² representation, waypoint and endpoint-state fits, variational splines, quasi-G² smoothing | Incremental list-building and convenience data access |
 | Dubins | `Dubins` | Six-family length minimization and heading gradient | Public range-angle inspection |
 | Dubins3p | `Dubins3p` | One-degree sampling and refined free-heading optimization | Separate upstream pattern/bracketing/trichotomy and ellipse modes |
 | PolyLine | `PolyLine` | Construction, approximation, transformations, projection and intersection | Incremental append API and direct convenience conversions |
@@ -43,11 +43,11 @@ all nine families does **not** mean every construction is implemented.
 | G² spline objectives | P1/P2 and P4–P9 implemented; P3 is unsupported in the pinned C++ solver |
 | Heading/curvature extrema, variation and integrated energy | Exposed on individual clothoids, including exact bending, jerk and snap integrals |
 | Rigid transforms, uniform scaling, trim and reversal | Available on primitive and composite geometry; specialized types delegate through their composite forms |
-| Closed curves | Periodic spline construction; generic wraparound arc-length and closed-range trimming semantics are not exposed |
+| Closed curves | Periodic spline construction, explicit wrapped sampling and closed-range trimming |
 | ISO/SAE offsets | ISO regular and cusp-aware offset geometry; SAE follows by negating distance; disconnected corner offsets remain explicit errors |
 | Bounding box, tangent triangles, AABB search | Implemented; triangle geometry is currently internal rather than an independent public type |
-| Closest point, projection, distance, intersection | Implemented with global arc-length parameters; restricted segment/arc-length projection, `findST1` status semantics and direct collision predicates remain gaps |
-| Overlap | Non-isolated overlap is reported explicitly; boolean collision semantics could wrap this safely |
+| Closest point, projection, distance, intersection | Implemented with global arc-length parameters, restricted segment/arc-length projection, normal-coordinate queries and collision predicates |
+| Overlap | Non-isolated overlap is reported explicitly; boolean collision includes overlap |
 | Node data (STK/XY), adaptive sampling and table export/save/load | Existing segment/waypoint access, examples and polyline approximation cover the fundamentals; upstream-specific convenience and file formats are not yet exposed |
 
 The audit distinguishes implemented mathematical behavior from
@@ -64,9 +64,9 @@ queries instead of a C++ virtual base-class hierarchy.
 2. **Public differential geometry and diagnostics — completed:**
    analytic derivatives, extrema, curvature integrals and first/second
    fit sensitivities.
-3. **List and query completion:** add prescribed endpoint-curvature
-   spline construction, range-restricted projection, collision
-   predicates, closed-domain behavior and quasi-G² smoothing.
+3. **List and query completion — completed:** prescribed endpoint-state
+   and curvature spline construction, range-restricted projection,
+   collision predicates, closed-domain behavior and quasi-G² smoothing.
 4. **Method-level and format audit:** decide whether to expose every
    Dubins3p method and upstream persistence format; do not promise
    functions declared but unsupported at the pinned revision.

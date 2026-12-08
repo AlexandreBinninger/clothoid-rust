@@ -2113,6 +2113,133 @@ fn aabb_hierarchy() -> String {
     finish(out)
 }
 
+fn quasi_g2_smoothing() -> String {
+    let points = [
+        Point::new(0., 0.),
+        Point::new(1., 0.5),
+        Point::new(2.5, 1.2),
+        Point::new(4., 0.3),
+        Point::new(5., 0.6),
+    ];
+    let original = CompositeCurve::interpolate_g1(&points).unwrap();
+    let result = original.smooth_quasi_g2(100, 1e-10).unwrap();
+    let mut out = figure(
+        900,
+        440,
+        "Quasi-G² smoothing",
+        "Two curves through identical waypoints. The original curvature profile has jumps; after smoothing the joins share curvature.",
+    );
+    text(
+        &mut out,
+        28.,
+        39.,
+        "Smooth the joins, keep the waypoints",
+        24.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    let mut all = sample(&original, 250);
+    all.extend(sample(&result.curve, 250));
+    let m = Mapping::new(&all, 55., 63., 790., 145.);
+    stroke_path(
+        &mut out,
+        &sample(&original, 250),
+        |p| m.map(p),
+        ORANGE,
+        4.,
+        r#"stroke-dasharray="7 6""#,
+    );
+    stroke_path(
+        &mut out,
+        &sample(&result.curve, 250),
+        |p| m.map(p),
+        TEAL,
+        2.5,
+        "",
+    );
+    for p in points {
+        dot(&mut out, m.map(p), 4.8, INK, BG);
+    }
+    text(
+        &mut out,
+        28.,
+        225.,
+        "Before: G¹",
+        17.,
+        ORANGE,
+        r#"font-weight="600""#,
+    );
+    text(
+        &mut out,
+        475.,
+        225.,
+        "After: quasi-G²",
+        17.,
+        TEAL,
+        r#"font-weight="600""#,
+    );
+    let ks = original
+        .segments()
+        .iter()
+        .chain(result.curve.segments())
+        .flat_map(|c| [c.initial_curvature(), c.end().unwrap().curvature]);
+    let (lo, hi) = ks.fold((0.0_f64, 0.0_f64), |(lo, hi), k| (lo.min(k), hi.max(k)));
+    for (c, x, color) in [(&original, 44., ORANGE), (&result.curve, 491., TEAL)] {
+        let map = |p: Point| {
+            Point::new(
+                x + 365. * p.x,
+                385. - 130. * (p.y - lo) / (hi - lo).max(0.01),
+            )
+        };
+        let y0 = map(Point::new(0., 0.)).y;
+        line(
+            &mut out,
+            Point::new(x, y0),
+            Point::new(x + 365., y0),
+            MUTED,
+            1.,
+            r#"stroke-dasharray="4 4""#,
+        );
+        text(&mut out, x - 18., y0 + 4., "0", 12., MUTED, "");
+        let mut begin = 0.;
+        let mut previous: Option<Point> = None;
+        for (segment, &end) in c.segments().iter().zip(c.segment_ends()) {
+            let a = map(Point::new(begin / c.length(), segment.initial_curvature()));
+            let b = map(Point::new(
+                end / c.length(),
+                segment.end().unwrap().curvature,
+            ));
+            if let Some(p) = previous {
+                line(&mut out, p, a, MUTED, 1.5, r#"stroke-dasharray="3 3""#);
+            }
+            line(&mut out, a, b, color, 3.5, "");
+            dot(&mut out, a, 3.5, color, BG);
+            dot(&mut out, b, 3.5, color, BG);
+            previous = Some(b);
+            begin = end;
+        }
+        text(
+            &mut out,
+            x + 182.5,
+            407.,
+            "normalized arc length s/L",
+            13.,
+            MUTED,
+            r#"text-anchor="middle""#,
+        );
+    }
+    text(
+        &mut out,
+        28.,
+        431.,
+        "Signed curvature κ(s); common vertical scale",
+        13.,
+        MUTED,
+        "",
+    );
+    finish(out)
+}
+
 fn main() -> std::io::Result<()> {
     fs::create_dir_all("docs/assets")?;
     fs::write("docs/assets/clothoid-logo.svg", logo())?;
@@ -2123,6 +2250,7 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/g2-alternatives.svg", g2_alternatives())?;
     fs::write("docs/assets/g2-fixed-lengths.svg", g2_fixed_lengths())?;
     fs::write("docs/assets/spline-curvature.svg", spline_curvature())?;
+    fs::write("docs/assets/quasi-g2-smoothing.svg", quasi_g2_smoothing())?;
     fs::write("docs/assets/spline-optimization.svg", spline_optimization())?;
     fs::write("docs/assets/biarc-optimization.svg", biarc_optimization())?;
     fs::write("docs/assets/biarc-periodic.svg", biarc_periodic())?;

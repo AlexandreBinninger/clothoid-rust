@@ -113,11 +113,11 @@ fn main() -> Result<(), clothoid::Error> {
 | **Differential geometry** | Analytic position and ISO offset derivatives, heading/curvature extrema and variation, bending/jerk/snap energy, G¹ fit gradients and Hessians |
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
 | **Hermite fitting** | $G^1$ single-clothoid and forward fitting; line, circle and three-point biarc constructors; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
-| **Splines** | Multi-point $G^1$ clothoid lists; $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; local and open/periodic variational P1–P3 $G^1$ biarc splines |
+| **Splines** | Multi-point $G^1$ clothoid lists; $G^2$ natural, clamped, prescribed-curvature, periodic and variational P4–P9 splines; prescribed endpoint and waypoint states; quasi-G² smoothing; local and open/periodic variational P1–P3 $G^1$ biarc splines |
 | **Bounded-curvature paths** | Two-point Dubins (six families) and free-heading three-point Dubins |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes, regular and cusp-aware ISO offsets, tolerance-based polyline approximation |
-| **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular or singular ISO offsets, with AABB acceleration |
+| **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular or singular ISO offsets, with AABB acceleration; restricted-range, normal coordinates, closed-domain queries and boolean collision |
 
 The port is **under active development**. G² fitting, projection, intersection
 and spline implementations are still being extended toward the
@@ -181,7 +181,8 @@ let optimized = ClothoidSpline::interpolate_optimized(
 ```
 
 All six original P4–P9 objectives are available; see the
-[illustrated spline guide](docs/splines.md).
+[illustrated spline guide](docs/splines.md), including
+[before/after quasi-G² smoothing](docs/assets/quasi-g2-smoothing.svg).
 
 ### Geometric operations
 
@@ -293,6 +294,7 @@ optional; everyday Rust tests run offline without C++.
 | G² two-arc / CLC upstream fit attempts | 90 / 90 |
 | P1/P2 upstream spline comparisons | 12 |
 | P4–P9 variational spline comparisons | 36 |
+| Endpoint states, smoothing and restricted-list queries | 22 |
 | Geometry, biarcs and intersection comparisons | 165 |
 | Optimized biarc fixed-heading geometry comparisons | 30 |
 | Regular offset projection and intersection comparisons | 48 |

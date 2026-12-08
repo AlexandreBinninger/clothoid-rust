@@ -71,7 +71,8 @@ fixtures should be optional and testing-only.
 - [x] Polyline construction, approximation, transformations and geometric queries.
 - [x] Inventory all nine upstream curve types and common operations in the [parity audit](docs/upstream-parity.md).
 - [x] Expose analytic position, heading, tangent, normal and ISO derivatives, curvature and heading diagnostics, and second-order G¹ fit sensitivities.
-- [ ] Complete remaining list/query operations and method-level parity identified in the audit.
+- [x] Prescribed endpoint-state and curvature boundary interpolation, quasi-G² smoothing, restricted range queries and explicit closed-domain behavior.
+- [ ] Review remaining convenience methods and persistence formats identified in the audit.
 - [x] Implement the published open variational biarc-spline P1–P3 objectives.
 - [x] Extend variational biarcs to periodic tangent constraints.
 - [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.
@@ -95,6 +96,7 @@ fixtures should be optional and testing-only.
 - [x] Port the upstream specialized base-curve projection and tangent-triangle intersection algorithms.
 - [x] Port regular ISO offset projection and intersection variants, including composite offsets.
 - [x] Extend offset queries to cusps and collapsed segments.
+- [x] Boolean collision predicates for base and offset curves including overlaps.
 - [x] Lazily cached, balanced AABB hierarchy for large composite curves.
 - [x] Best-first projection and dual-tree intersection pruning, with performance benchmarks.
 - [x] Subarc-level AABB indexing for individual curve intersections.
