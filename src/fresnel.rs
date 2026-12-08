@@ -4,7 +4,8 @@
 //! convention used in clothoid geometry and the upstream Clothoids API.
 //!
 //! The evaluator switches between a small-phase Taylor expansion, bounded
-//! Gauss–Legendre quadrature, and asymptotic endpoint expansions. In the
+//! canonical polynomial primitives, Gauss–Legendre quadrature, and
+//! asymptotic endpoint expansions. In the
 //! presence of a stationary point it includes the Gaussian stationary-phase
 //! contribution analytically. The amount of work does not grow with the
 //! number of oscillations.
@@ -103,7 +104,19 @@ pub(crate) fn integrate<const N: usize>(q: f64, b: f64, c: f64) -> Result<[Fresn
         let d1 = 2.0_f64.mul_add(q, b);
         let max_rate = b.abs().max(d1.abs());
         if max_rate <= 128.0 {
-            quadrature::<N>(q, b)
+            // For a well-conditioned completed square, the canonical
+            // primitive avoids dozens of trigonometric evaluations.
+            if N == 1
+                && q.abs() >= 0.5
+                && b.abs() <= 4.0 * q.abs() + 2.0
+                && max_rate < 14.0 * q.abs().sqrt()
+            {
+                let mut result = [FresnelPair::default(); N];
+                result[0] = canonical_difference(q, b, d1);
+                result
+            } else {
+                quadrature::<N>(q, b)
+            }
         } else if N <= 3 {
             oscillatory::<N>(q, b, d1)
         } else {
@@ -169,7 +182,7 @@ fn quadrature<const N: usize>(q: f64, b: f64) -> [FresnelPair; N] {
     let rate = b.abs().max(2.0_f64.mul_add(q, b).abs());
     let (nodes, panels): (&[(f64, f64)], usize) = if rate <= 0.5 {
         (&GL8, 1)
-    } else if rate <= 6.0 {
+    } else if rate <= 4.5 {
         (&GL12, 1)
     } else {
         (&GL16, (rate / 12.0).ceil() as usize)
@@ -192,6 +205,72 @@ fn quadrature<const N: usize>(q: f64, b: f64) -> [FresnelPair; N] {
     sum.map(|value| value.scale(half))
 }
 
+/// Integral from zero to u of exp(i*u²), with |u| < 7.
+/// Reflection and conjugation outside this routine implement oddness
+/// and the negative-quadratic phase.
+fn canonical_primitive(u: f64) -> FresnelPair {
+    let x = u.abs();
+    let value = if x < 0.5 {
+        // Integrate the sine and cosine series at the origin. Horner
+        // form preserves small lateral coordinates without subtraction.
+        const C: [f64; 7] = [
+            1. / (479001600. * 25.),
+            -1. / (3628800. * 21.),
+            1. / (40320. * 17.),
+            -1. / (720. * 13.),
+            1. / (24. * 9.),
+            -1. / (2. * 5.),
+            1.,
+        ];
+        const S: [f64; 7] = [
+            1. / (6227020800. * 27.),
+            -1. / (39916800. * 23.),
+            1. / (362880. * 19.),
+            -1. / (5040. * 15.),
+            1. / (120. * 11.),
+            -1. / (6. * 7.),
+            1. / 3.,
+        ];
+        let u2 = x * x;
+        let z = u2 * u2;
+        let horner = |coeffs: &[f64]| coeffs.iter().fold(0., |v, a| v * z + a);
+        FresnelPair::new(x * horner(&C), x * u2 * horner(&S))
+    } else {
+        let index = ((2.0 * x) as usize).clamp(1, 13);
+        let z = 4.0 * (x - (0.5 * index as f64 + 0.25));
+        let [c, s] = &crate::fresnel_polynomials::COEFFICIENTS[index - 1];
+        let horner = |coeffs: &[f64]| coeffs.iter().fold(0., |v, a| v * z + a);
+        FresnelPair::new(horner(c), horner(s))
+    };
+    value.scale(u.signum())
+}
+
+// Both endpoints are in the bounded canonical chart. Subtract first,
+// so the stationary rotation and scale are applied just once.
+fn canonical_difference(q: f64, b: f64, d1: f64) -> FresnelPair {
+    let root = q.abs().sqrt();
+    let sign = q.signum();
+    let u0 = sign * b / (2. * root);
+    let u1 = sign * d1 / (2. * root);
+    let delta = canonical_primitive(u1).sub(canonical_primitive(u0));
+    stationary_rotation(q, b)
+        .mul(FresnelPair::new(delta.cos, sign * delta.sin))
+        .scale(root.recip())
+}
+
+fn stationary_rotation(q: f64, b: f64) -> FresnelPair {
+    let t0 = -b / (2.0 * q);
+    let t0_error = (-2.0 * q).mul_add(t0, -b) / (2.0 * q);
+    let hi = (0.5 * b) * t0;
+    let lo = (0.5 * b).mul_add(t0, -hi) + (0.5 * b) * t0_error;
+    let correction = if lo.abs() <= 1e-8 {
+        FresnelPair::new(1., lo)
+    } else {
+        FresnelPair::cis(lo)
+    };
+    FresnelPair::cis(hi).mul(correction)
+}
+
 /// Asymptotic primitive at an endpoint, for polynomial weights t^k.
 /// Integration by parts gives e^(i phase) * f where
 /// f_0 = P/(i d), f_(n+1) = i f_n'/d, d = 2qt+b.
@@ -200,6 +279,25 @@ fn quadrature<const N: usize>(q: f64, b: f64) -> [FresnelPair; N] {
 fn endpoint<const N: usize>(q: f64, d: f64, t: f64, phase: FresnelPair) -> [FresnelPair; N] {
     let inv = d.recip();
     let ratio = (2.0 * q * inv) * inv;
+    if N == 1 {
+        let mut h = inv;
+        let (mut re, mut im) = (0., 0.);
+        for n in 0..32 {
+            match n % 4 {
+                0 => im -= h,
+                1 => re += h,
+                2 => im += h,
+                _ => re -= h,
+            }
+            h *= -((2 * n + 1) as f64) * ratio;
+            if h.abs() <= 0.0625 * f64::EPSILON * inv.abs() {
+                break;
+            }
+        }
+        let mut values = [FresnelPair::default(); N];
+        values[0] = phase.mul(FresnelPair::new(re, im));
+        return values;
+    }
     let mut h = [inv, 0.0, 0.0];
     let mut sums = [FresnelPair::default(); N];
     for n in 0..32 {
@@ -250,11 +348,7 @@ fn oscillatory<const N: usize>(q: f64, b: f64, d1: f64) -> [FresnelPair; N] {
     // Write q*t²+b*t = sign(q)*u² + phase_stationary, where
     // u=(t-t0)*sqrt(|q|). Compute the stationary phase with a compensated
     // quotient and product, important when phases are very large.
-    let t0 = -b / (2.0 * q);
-    let t0_error = (-2.0 * q).mul_add(t0, -b) / (2.0 * q);
-    let hi = (0.5 * b) * t0;
-    let lo = (0.5 * b).mul_add(t0, -hi) + (0.5 * b) * t0_error;
-    let station = FresnelPair::cis(hi).mul(FresnelPair::cis(lo));
+    let station = stationary_rotation(q, b);
     let sign = q.signum();
     let u0 = sign * b / (2.0 * root);
     let u1 = sign * d1 / (2.0 * root);
@@ -268,11 +362,20 @@ fn oscillatory<const N: usize>(q: f64, b: f64, d1: f64) -> [FresnelPair; N] {
                 .scale(u.signum())
                 .add(endpoint::<1>(q, d, t, phase)[0])
         } else {
-            let integral = quadrature::<1>(sign * u * u, 0.0)[0];
-            station.mul(integral).scale(u / root)
+            let integral = canonical_primitive(u);
+            station
+                .mul(FresnelPair::new(integral.cos, sign * integral.sin))
+                .scale(1. / root)
         }
     };
-    let i0 = primitive(u1, d1, 1.0, e1).sub(primitive(u0, b, 0.0, e0));
+    let i0 = if b.abs().max(d1.abs()) < cutoff {
+        let delta = canonical_primitive(u1).sub(canonical_primitive(u0));
+        station
+            .mul(FresnelPair::new(delta.cos, sign * delta.sin))
+            .scale(root.recip())
+    } else {
+        primitive(u1, d1, 1.0, e1).sub(primitive(u0, b, 0.0, e0))
+    };
 
     let mut values = [FresnelPair::default(); N];
     values[0] = i0;

@@ -30,18 +30,31 @@ pub struct Intersection {
 }
 
 fn contact(a: &impl QueryArc, b: &impl QueryArc, s: f64, t: f64) -> Result<Intersection, Error> {
+    Ok(contact_with_residual(a, b, s, t)?.0)
+}
+
+fn contact_with_residual(
+    a: &impl QueryArc,
+    b: &impl QueryArc,
+    s: f64,
+    t: f64,
+) -> Result<(Intersection, Point), Error> {
     let p = a.position_at(s)?;
     let q = b.position_at(t)?;
-    let residual = distance(p, q);
+    let f = diff(p, q);
+    let residual = f.x.hypot(f.y);
     if !residual.is_finite() {
         return Err(Error::NumericalRange);
     }
-    Ok(Intersection {
-        s,
-        other_s: t,
-        point: Point::new(0.5 * p.x + 0.5 * q.x, 0.5 * p.y + 0.5 * q.y),
-        residual,
-    })
+    Ok((
+        Intersection {
+            s,
+            other_s: t,
+            point: Point::new(0.5 * p.x + 0.5 * q.x, 0.5 * p.y + 0.5 * q.y),
+            residual,
+        },
+        f,
+    ))
 }
 
 impl Clothoid {
@@ -629,9 +642,11 @@ fn refine_pair(
 ) -> Result<Intersection, Error> {
     s = s.clamp(ia.a, ia.b);
     t = t.clamp(ib.a, ib.b);
-    let mut h = contact(a, b, s, t)?;
+    let (mut h, mut f) = contact_with_residual(a, b, s, t)?;
     for _ in 0..20 {
-        let f = diff(a.position_at(s)?, b.position_at(t)?);
+        if h.residual == 0. {
+            break;
+        }
         let u = tangent(a, s)?;
         let v = tangent(b, t)?;
         let det = cross(u, v);
@@ -651,19 +666,20 @@ fn refine_pair(
             if ns == s && nt == t {
                 break;
             }
-            let next = contact(a, b, ns, nt)?;
+            let (next, residual) = contact_with_residual(a, b, ns, nt)?;
             if next.residual < h.residual {
-                accepted = Some(next);
+                accepted = Some((next, residual));
                 break;
             }
             step *= 0.5;
         }
-        let Some(next) = accepted else {
+        let Some((next, residual)) = accepted else {
             break;
         };
         s = next.s;
         t = next.other_s;
         h = next;
+        f = residual;
     }
     Ok(h)
 }

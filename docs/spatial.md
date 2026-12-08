@@ -158,19 +158,19 @@ underlying segment projection and intersection routines. Both
 benchmarked query paths use the explicit tolerance APIs and reuse their boxes; the first AABB index
 construction is timed separately.
 
-Local optimized-build measurements (median of five batches):
+Release-candidate local optimized-build measurements (median of five batches):
 
 | Segments per curve | Operation | Cached linear scan | AABB tree | Speedup |
 | ---: | --- | ---: | ---: | ---: |
-| 1,024 | Projection | 4.61 ms | 44.80 µs | 103× |
-| 1,024 | Intersections | 1.12 ms | 9.40 µs | 119× |
-| 4,096 | Projection | 17.95 ms | 46.94 µs | 382× |
-| 4,096 | Intersections | 16.94 ms | 18.07 µs | 937× |
+| 1,024 | Projection | 3.94 ms | 43.78 µs | 90× |
+| 1,024 | Intersections | 1.80 ms | 9.81 µs | 183× |
+| 4,096 | Projection | 17.12 ms | 52.54 µs | 326× |
+| 4,096 | Intersections | 29.38 ms | 17.75 µs | 1,656× |
 
 | Segments | AABB nodes | Levels | First index construction | Retained intersection candidates |
 | ---: | ---: | ---: | ---: | ---: |
-| 1,024 | 511 | 9 | 0.82 ms | 1 / 1,048,576 |
-| 4,096 | 2,047 | 11 | 2.85 ms | 2 / 16,777,216 |
+| 1,024 | 511 | 9 | 0.65 ms | 1 / 1,048,576 |
+| 4,096 | 2,047 | 11 | 2.36 ms | 2 / 16,777,216 |
 
 These are representative local measurements, not performance
 guarantees or a direct comparison with the C++ upstream AABB code.

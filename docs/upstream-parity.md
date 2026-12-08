@@ -72,10 +72,11 @@ hierarchy.
    inspection, ellipse candidates, curvature profiles, nodes, append
    operations, adaptive sampling and upstream text formats. See the
    deliberate scope decisions below.
-5. **Release hardening:** broaden extreme-scale/reference corpora,
-   benchmark representative workloads, confirm the pinned MSRV and
-   stable builds across platforms, and review crate packaging,
-   licensing and citations.
+5. **Release hardening — local release candidate complete:** expanded
+   independent and extreme-scale corpora, optimized evaluation and
+   queries, representative benchmark comparisons, verified local 1.88
+   and stable builds, packaging and scientific credit. Cross-platform
+   CI and publication remain release gates; see the [release guide](release.md).
 
 ## Deliberate scope for the initial native Rust release
 

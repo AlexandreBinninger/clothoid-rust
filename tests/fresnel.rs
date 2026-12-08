@@ -74,3 +74,32 @@ fn input_validation() {
         Err(Error::NumericalRange)
     );
 }
+
+#[test]
+fn high_precision_fast_path_and_interval_boundaries() {
+    let mut worst = 0.0_f64;
+    let mut count = 0;
+    for row in include_str!("data/fresnel_fast.csv").lines().skip(1) {
+        let a: Vec<f64> = row.split(',').map(|s| s.parse().unwrap()).collect();
+        let v = generalized(a[0], a[1], a[2]).unwrap();
+        let err = (v.cos - a[3]).hypot(v.sin - a[4]);
+        worst = worst.max(err);
+        assert!(
+            err <= 2e-14 && err <= 2e-15 + 2e-12 * a[3].hypot(a[4]),
+            "{row}: {v:?}, {err:e}"
+        );
+        let moments = generalized_moments(a[0], a[1], a[2]).unwrap();
+        for (k, v) in moments.iter().enumerate() {
+            let (re, im) = (a[3 + 2 * k], a[4 + 2 * k]);
+            let err = (v.cos - re).hypot(v.sin - im);
+            worst = worst.max(err);
+            assert!(
+                err <= 2e-14 && err <= 2e-15 + 2e-12 * re.hypot(im),
+                "moment {k} {row}: {v:?}, {err:e}"
+            );
+        }
+        count += 1;
+    }
+    assert_eq!(count, 934);
+    println!("Fast Fresnel path: {count} independent cases; max absolute error {worst:e}");
+}

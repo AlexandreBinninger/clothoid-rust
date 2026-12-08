@@ -42,7 +42,7 @@ contains the original project's acknowledgements.
 - [Upstream license reproduced locally](../LICENSE-UPSTREAM)
 
 The Rust port's code is licensed under [BSD 2-Clause](../LICENSE).
-Direct upstream translations, if introduced, must retain the upstream
+Direct upstream translations retain the upstream
 copyright notices, license conditions and disclaimers. The upstream
 license is included separately to make that attribution visible.
 
@@ -54,7 +54,7 @@ software, or projects derived from the original algorithms,
 papers, not only this Rust repository.** The first three references are
 especially relevant to the geometry and interpolation implemented here.
 The remaining references document the original library's broader
-capabilities and the research foundation of future port milestones.
+capabilities and the research foundation of the port.
 
 A ready-to-import [BibTeX bibliography](../CITATION.bib) is provided.
 

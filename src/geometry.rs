@@ -161,7 +161,13 @@ impl Clothoid {
             center.x + (cos * x - sin * y),
             center.y + (sin * x + cos * y),
         );
-        transformed(self, point, start.heading + angle, 1.0)
+        let heading = if start.heading.abs().max(angle.abs()) > 1e6 {
+            let (s, c) = start.heading.sin_cos();
+            (s * cos + c * sin).atan2(c * cos - s * sin)
+        } else {
+            start.heading + angle
+        };
+        transformed(self, point, heading, 1.0)
     }
 
     /// Uniform scaling by a strictly positive factor about a fixed point.
@@ -188,7 +194,12 @@ impl Clothoid {
     /// Zero-length subcurves are allowed.
     pub fn trimmed(&self, start: f64, end: f64) -> Result<Self, Error> {
         validate_interval(self.length(), start, end)?;
-        let state = self.sample(start)?;
+        let mut state = self.sample(start)?;
+        // Preserve the actual tangent when an enormous unwrapped
+        // heading cannot represent a small turn in a single f64.
+        if start != 0. && state.pose.heading.abs() > 1e6 {
+            state.pose.heading = reduced_heading(self, start)?;
+        }
         Clothoid::new(
             state.pose,
             state.curvature,
@@ -313,17 +324,31 @@ impl CompositeCurve {
 /// when a supplied initial heading is very large.
 pub(crate) fn reduced_heading(curve: &Clothoid, s: f64) -> Result<f64, Error> {
     let b = curve.initial_curvature() * s;
-    let b_lo = curve.initial_curvature().mul_add(s, -b);
-    let half_rate = 0.5 * curve.curvature_rate();
-    let p = half_rate * s;
-    let p_lo = half_rate.mul_add(s, -p);
+    let rate = curve.curvature_rate();
+    let half_rate = 0.5 * rate;
+    let p = crate::curve::half_rate_product(rate, s);
     let a = p * s;
+    let start = curve.start().heading;
+    // Ordinary geometry needs neither a compensated phase split nor
+    // trigonometric reduction. All callers use periodic angles.
+    if start.abs() + b.abs() + a.abs() <= 16. {
+        return curve.heading_at(s);
+    }
+    let b_lo = curve.initial_curvature().mul_add(s, -b);
+    let p_lo = if crate::curve::needs_rescaled_half_rate(rate, s) {
+        0.5 * rate.mul_add(s, -2. * p)
+    } else {
+        half_rate.mul_add(s, -p)
+    };
     let a_lo = p.mul_add(s, -a) + p_lo * s;
     if !b.is_finite() || !a.is_finite() || !b_lo.is_finite() || !a_lo.is_finite() {
         return Err(Error::NumericalRange);
     }
     let (mut sin, mut cos) = curve.start().heading.sin_cos();
     for phase in [b, b_lo, a, a_lo] {
+        if phase == 0.0 {
+            continue;
+        }
         let (s, c) = phase.sin_cos();
         (sin, cos) = (sin * c + cos * s, cos * c - sin * s);
     }
@@ -340,7 +365,7 @@ pub(crate) fn phase_rounding_margin(curve: &Clothoid) -> f64 {
         return 0.0;
     }
     let l = curve.length();
-    let a = ((0.5 * curve.curvature_rate() * l) * l).abs();
+    let a = (crate::curve::half_rate_product(curve.curvature_rate(), l) * l).abs();
     let b = (curve.initial_curvature() * l).abs();
     let magnitude = a + b;
     if magnitude <= 1e6 {

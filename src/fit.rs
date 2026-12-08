@@ -103,6 +103,7 @@ fn select_root(frame: &ChordFrame) -> Result<(f64, Root), Error> {
 struct Root {
     a: f64,
     longitudinal: f64,
+    moments: Moments,
 }
 
 /// Dimensionless endpoint curvatures (curvature times chord length) and
@@ -126,7 +127,7 @@ pub(crate) fn g1_curvature_jet(
         phi1: canonical_angle(theta1, direction),
     };
     let (delta, root) = select_root(&frame)?;
-    let m = moments(root.a, frame.phi0, delta).ok_or(Error::NumericalRange)?;
+    let m = root.moments;
     let g_a = m[2].cos - m[1].cos;
     if g_a.abs() <= 1e-12 {
         return Err(Error::NoConvergence);
@@ -165,7 +166,11 @@ fn moments(a: f64, phi0: f64, delta: f64) -> Option<Moments> {
 fn root_if_valid(a: f64, value: &Moments) -> Option<Root> {
     let longitudinal = value[0].cos;
     if longitudinal > 1e-10 && value[0].sin.abs() <= TOLERANCE.min(1e-12 * longitudinal) {
-        Some(Root { a, longitudinal })
+        Some(Root {
+            a,
+            longitudinal,
+            moments: *value,
+        })
     } else {
         None
     }

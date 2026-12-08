@@ -7,7 +7,7 @@ foundation of this project. The intended architecture is native Rust,
 rather than a C++ FFI wrapper; upstream is the reference for mathematical
 capabilities and numerical behavior.
 
-## Phase 1 — Core geometry (started)
+## Phase 1 — Core geometry
 
 - [x] Cargo library and basic CI
 - [x] Plain `f64` point and pose types
@@ -49,14 +49,14 @@ Source layout:
   moderate-parameter and asymptotic regimes.
 - [x] Add independent high-precision reference fixtures, documented numerical
   range and regression tests across numerical regimes.
-- [ ] Extend robustness testing to further extreme-scale geometric cases.
+- [x] Extend robustness tests across selected extreme scales (10⁻¹⁴⁰ to 10¹⁴⁰), subnormal curvature rates, and very large initial headings.
 - [x] Improve root selection and convergence of G¹ fitting near angle branch
   boundaries, and document winding assumptions.
 - [x] Create a reproducible upstream comparison harness. Pin an upstream
   revision and generate reference input/output fixtures covering ordinary
   and adversarial geometries.
 - [x] Establish initial accuracy and runtime baselines.
-- [ ] Further optimize moderate-phase evaluation against the C++ baseline.
+- [x] Optimize moderate and stationary-phase evaluation using independent canonical polynomial primitives; tighten quadrature dispatch and validate 934 additional reference cases.
 
 Keep the core native Rust. Any upstream C++ dependency for generating
 fixtures should be optional and testing-only.
@@ -77,7 +77,8 @@ fixtures should be optional and testing-only.
 - [x] Implement the published open variational biarc-spline P1–P3 objectives.
 - [x] Extend variational biarcs to periodic tangent constraints.
 - [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.
-- [ ] Broaden G² convergence testing and improve path length and shape selection.
+- [x] Broaden G² convergence testing with known-source geometry and scale regressions.
+- [ ] Consider additional path length and shape-selection optimization after v0.1.0.
 - [x] Port two-arc and clothoid-line-clothoid G² alternatives.
 - [x] Port the upstream three-arc parameterization, automatic angle controls and fixed outer-length solver.
 - [x] Multi-point curvature-continuous splines (natural, clamped P1-type and periodic P2-type).
@@ -105,12 +106,14 @@ fixtures should be optional and testing-only.
 
 ## Phase 5 — Release preparation
 
-- Extend benchmarks against the reference implementation to representative
-  geometric-query and spline workloads.
-- Document units, conventions, tolerance policy, known limitations and API.
-- Verify pinned MSRV and stable toolchain builds on Linux, macOS and Windows.
-- Review compatibility, licensing of translated modules and packaging.
-- Consider optional interoperability with established Rust geometry crates
+- [x] Extend the pinned C++ comparison benchmarks to clamped splines and
+  warm composite queries; optimize measured scalar and query bottlenecks.
+- [x] Document units, conventions, tolerance policy and known limits in the
+  [release guide](docs/release.md).
+- [x] Verify Rust 1.88 and stable locally; configure Linux, macOS and Windows CI.
+- [x] Review licensing, source attribution, crate metadata and package contents.
+- [ ] Confirm final cross-platform CI and publish the initial crate release.
+- [ ] Consider optional interoperability with established Rust geometry crates
   only after the dependency-free core is stable.
 
 ## Original research

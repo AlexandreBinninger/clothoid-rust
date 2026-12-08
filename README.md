@@ -111,7 +111,7 @@ fn main() -> Result<(), clothoid::Error> {
 | --- | --- |
 | **Curve primitives** | Clothoid, straight segment, circle arc, biarc, polyline; position, heading, curvature, tangent and normal |
 | **Differential geometry** | Analytic position and ISO offset derivatives, heading/curvature extrema and variation, bending/jerk/snap energy, G¹ fit gradients and Hessians |
-| **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
+| **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, canonical polynomial, quadrature and asymptotic regimes |
 | **Hermite fitting** | $G^1$ single-clothoid and forward fitting; line, circle and three-point biarc constructors; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
 | **Splines** | Multi-point $G^1$ clothoid lists; $G^2$ natural, clamped, prescribed-curvature, periodic and variational P4–P9 splines; prescribed endpoint and waypoint states; quasi-G² smoothing; local and open/periodic variational P1–P3 $G^1$ biarc splines |
 | **Bounded-curvature paths** | Two-point Dubins (six families), range angles and sampled/refined/ellipse three-point Dubins |
@@ -119,10 +119,12 @@ fn main() -> Result<(), clothoid::Error> {
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes, regular and cusp-aware ISO offsets, adaptive sampling and tolerance-based polyline approximation |
 | **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular or singular ISO offsets, with AABB acceleration; restricted-range, normal coordinates, closed-domain queries and boolean collision |
 
-The port is **under active development**. G² fitting, projection, intersection
-and spline implementations are still being extended toward the
-original library's full robustness and feature set. See the
-[development roadmap](ROADMAP.md) for remaining work.
+The planned native core of **v0.1.0** is implemented. All nine upstream
+curve families are represented; this is a release candidate, not a
+promise of exact C++ API compatibility or global numerical convergence.
+See the [parity audit](docs/upstream-parity.md),
+[numerical conventions and limitations](docs/release.md), and
+[development roadmap](ROADMAP.md).
 
 ## Examples
 
@@ -288,7 +290,7 @@ optional; everyday Rust tests run offline without C++.
 
 | Validation corpus | Cases |
 | --- | ---: |
-| 100-decimal-digit Fresnel references | 418 |
+| 100-decimal-digit Fresnel references | 1,352 (418 + 934 fast-path and boundary cases) |
 | G¹ / G² three-arc upstream fits | 293 / 82 |
 | G² fixed-length / angle-control fit attempts | 29 / 21 |
 | G² two-arc / CLC upstream fit attempts | 90 / 90 |
@@ -312,6 +314,12 @@ generalized Fresnel input domain is finite coefficients with
 $\lvert a\rvert \le 2\times10^{15}$ and $\lvert b\rvert \le 10^{15}$,
 with phase convention $\frac{a}{2}t^2+bt+c$.
 
+The release candidate includes a faster canonical Fresnel evaluator
+and optimized query refinement. See the [benchmark comparison](docs/upstream-comparison.md#performance-comparison)
+for local timings against both the previous Rust version and the
+pinned C++ implementation, including workloads where upstream remains
+faster.
+
 ## Documentation
 
 | Guide | Contents |
@@ -325,7 +333,9 @@ with phase convention $\frac{a}{2}t^2+bt+c$.
 | [Geometric operations](docs/geometry.md) | Transformations, bounds, offsets, projections, intersections and biarcs |
 | [Spatial hierarchy](docs/spatial.md) | Lazy AABB indexing, accelerated queries and large-spline benchmarks |
 | [Upstream comparison](docs/upstream-comparison.md) | Pinned C++ reference, results and benchmarks |
-| [Roadmap](ROADMAP.md) | Remaining features and port priorities |
+| [Release preparation](docs/release.md) | Numerical conventions, supported domain, test and packaging procedure |
+| [Changelog](CHANGELOG.md) | Initial release scope |
+| [Roadmap](ROADMAP.md) | Future port priorities |
 | [Credits and bibliography](docs/credits.md) | Original authors and scientific publications |
 
 Generate and open the Rust API documentation locally:
@@ -362,7 +372,7 @@ original Clothoids library:
 - **Francesco Biral** — upstream testing and research on biarc splines.
 - **Paolo Bevilacqua** — upstream development and curve-intersection research.
 - **Sebastiano Taddei** — upstream Python support and bug reporting.
-- **Mattia Piazza** — upstream bug reporting.
+- **Mattia Piazza** — upstream contributions and research on three-point Dubins optimization.
 
 Their work is the foundation of this port. Please visit the
 [original library][upstream] and [its documentation][upstream-docs]

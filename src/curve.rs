@@ -146,7 +146,11 @@ impl Clothoid {
     /// Unwrapped tangent heading at an arc length in `[0, length]`.
     pub fn heading_at(&self, s: f64) -> Result<f64, Error> {
         self.check_parameter(s)?;
-        let mean_curvature = (0.5 * self.dk).mul_add(s, self.k0);
+        let mean_curvature = if needs_rescaled_half_rate(self.dk, s) {
+            0.5 * (self.dk * s) + self.k0
+        } else {
+            (0.5 * self.dk).mul_add(s, self.k0)
+        };
         finite(mean_curvature.mul_add(s, self.start.heading))
     }
 
@@ -163,16 +167,16 @@ impl Clothoid {
         let b = finite(self.k0 * s)?;
         let (x, y) = if self.dk == 0.0 {
             let half = 0.5 * b;
+            let (sin, cos) = half.sin_cos();
             let sinc = if half.abs() < 1e-4 {
                 let z = half * half;
                 1.0 - z / 6.0 + z * z / 120.0
             } else {
-                half.sin() / half
+                sin / half
             };
-            let (sin, cos) = half.sin_cos();
             (sinc * cos, sinc * sin)
         } else {
-            let a = finite((0.5 * self.dk * s) * s)?;
+            let a = finite(half_rate_product(self.dk, s) * s)?;
             let integral = fresnel::integrate::<1>(a, b, 0.0)?[0];
             (integral.cos, integral.sin)
         };
@@ -203,7 +207,7 @@ impl Clothoid {
     /// Reverse traversal, preserving the geometric locus and length.
     pub fn reversed(&self) -> Result<Self, Error> {
         let end = self.end()?;
-        let (sin, cos) = end.pose.heading.sin_cos();
+        let (sin, cos) = crate::geometry::reduced_heading(self, self.length)?.sin_cos();
         Self::new(
             Pose {
                 position: end.pose.position,
@@ -213,6 +217,20 @@ impl Clothoid {
             self.dk,
             self.length,
         )
+    }
+}
+
+// Halving a subnormal rate before multiplying by a large parameter
+// can erase a perfectly representable quadratic phase.
+pub(crate) fn needs_rescaled_half_rate(rate: f64, s: f64) -> bool {
+    rate != 0.0 && rate.abs() < 2. * f64::MIN_POSITIVE && s >= 1.
+}
+
+pub(crate) fn half_rate_product(rate: f64, s: f64) -> f64 {
+    if needs_rescaled_half_rate(rate, s) {
+        0.5 * (rate * s)
+    } else {
+        (0.5 * rate) * s
     }
 }
 

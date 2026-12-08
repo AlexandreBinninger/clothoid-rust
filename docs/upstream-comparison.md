@@ -414,53 +414,70 @@ python3 scripts/upstream/generate_final_parity.py /tmp/clothoid-upstream-build/r
 
 ## Performance comparison
 
-After building the test adapter, run:
+After building the pinned test adapter, run:
 
 ```sh
 /tmp/clothoid-upstream-build/reference --bench
 cargo bench --bench evaluation
+cargo bench --bench spatial
 ```
 
-These are local release-mode measurements (median of five batches) using
-the same input geometries. Upstream's CMake release flags used -Os; the
-adapter used -O2, and Rust used Cargo's default optimized bench profile.
-These are indicative timings, not a controlled compiler-level comparison.
+Release-candidate measurements on the same x86_64 macOS host and same
+workloads. The Rust baseline is commit
+[`b537506`](https://github.com/AlexandreBinninger/clothoid-rust/commit/b537506)
+before the numerical and query optimizations, rebuilt with the expanded
+benchmark. Rust columns are medians of three interleaved runs, each a
+median of five batches. The pinned C++ column is one run with five
+batches. Upstream's CMake release flags use `-Os`, the adapter uses
+`-O2`, and Rust uses Cargo's default optimized benchmark profile.
+These are indicative local measurements, not controlled compiler-level
+comparisons or performance guarantees.
 
-| Operation | Pinned C++ | Rust |
-| --- | ---: | ---: |
-| Near-straight position | 1,826 ns | 51 ns |
-| Moderate position | 83 ns | 335 ns |
-| Oscillatory position, no stationary point | 110 ns | 189 ns |
-| Oscillatory position, stationary point | 86 ns | 288 ns |
-| G¹ fitting | 667 ns | 1,105 ns |
-| G² three-arc fitting | 4,052 ns | 5,081 ns |
-| G² fixed outer lengths | 3,637 ns | 4,289 ns |
-| G² two-arc fitting | 3,728 ns | 4,849 ns |
-| G² CLC fitting | 2,640 ns | 5,000 ns |
-| Ordinary clothoid projection | 3.40 µs | 22.72 µs |
-| Multi-turn projection | 1.48 µs | 5.29 µs |
-| Clothoid intersection (cold) | 112.68 µs | 813.40 µs |
+| Operation | Pinned C++ | Prior Rust | Release candidate | Rust speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Near-straight position | 1.88 µs | 40.7 ns | 31.6 ns | 1.29× |
+| Moderate position | 110.7 ns | 258.7 ns | 224.7 ns | 1.15× |
+| Oscillatory position, no stationary point | 91.4 ns | 97.8 ns | 70.4 ns | 1.39× |
+| Oscillatory position, stationary point | 111.4 ns | 151.8 ns | 118.1 ns | 1.29× |
+| G¹ fitting | 891.0 ns | 916.2 ns | 944.0 ns | 0.97× |
+| G² three-arc fitting | 3.87 µs | 4.41 µs | 4.43 µs | 1.00× |
+| G² fixed outer lengths | 3.91 µs | 4.07 µs | 4.11 µs | 0.99× |
+| G² two-arc fitting | 4.00 µs | 5.86 µs | 5.32 µs | 1.10× |
+| G² CLC fitting | 2.37 µs | 5.12 µs | 4.66 µs | 1.10× |
+| Ordinary clothoid projection | 3.03 µs | 24.18 µs | 17.26 µs | 1.40× |
+| Multi-turn projection | 2.16 µs | 4.93 µs | 2.01 µs | 2.45× |
+| Clothoid intersection (cold) | 104.38 µs | 723.10 µs | 247.85 µs | 2.92× |
+| Clamped spline (32 arcs) | 372.45 µs | 88.70 µs | 79.73 µs | 1.11× |
+| Clamped spline (128 arcs) | 9.76 ms | 307.53 µs | 287.86 µs | 1.07× |
+| Spline projection (warm, 256 arcs) | 116.59 µs | 45.38 µs | 5.39 µs | 8.42× |
+| Spline intersection (warm, 256 arcs) | 12.34 µs | 9.08 µs | 9.47 µs | 0.96× |
 
-Rust additionally validates inputs and verifies the fitted endpoint
-before returning success. The three-arc solvers now use the same
-midpoint parameterization and outer-length heuristic. The fixed-length
-benchmark prescribes first and last lengths of 0.8 and 2.0, keeping
-the same endpoint data as three-arc fitting. The two-arc and
-CLC benchmarks use the same endpoint states as the illustrated
-example; the Rust alternatives also construct a validated composite.
-The moderate-phase evaluator is still
-slower than upstream on this example, making it a candidate for further
-optimization rather than an area where performance parity is claimed.
+The release candidate uses generated high-accuracy canonical Fresnel
+primitives, tighter quadrature dispatch, scalar endpoint asymptotics,
+cached G¹ moments, a fast ordinary-angle path, shared tangent-triangle
+endpoints and reused Newton residuals. Projection also reuses candidate
+positions and classifies convex distance windows. The biggest measured
+improvements over the preceding Rust version are warm spline projection,
+cold intersections and multi-turn projection. G¹/G² fitting and warm
+spline intersection are roughly unchanged within local timing variability.
 
-Projection and intersection now use the original authors' specialized
-methods. The benchmark uses identical input curves in both languages;
-the intersection case reconstructs both curves each iteration to include
-bounding-triangle index construction on both sides. Rust retains bounded
-fallbacks, and the query cases are still slower than the pinned C++
-reference. Further performance optimization can follow feature parity.
+Ordinary individual-curve projection, cold intersection and moderate
+position evaluation remain slower than the pinned C++ implementation
+on these workloads. Near-straight evaluation, clamped spline construction
+and warm spline projection are faster here. The banded Newton spline
+solver has different computational complexity from the upstream P1 solver;
+compiler and numerical-policy differences also matter.
 
-For large composite curves, see the separate [AABB spatial benchmarks](spatial.md),
-which compare the Rust hierarchy against a cached linear broad phase.
+Rust additionally validates inputs and verifies fitted endpoints.
+The fixed-length benchmark prescribes first and last lengths of 0.8 and
+2.0. The cold intersection case reconstructs both curves each iteration.
+The clamped spline workloads use $y=\sin x$ over $x\in[0,8]$ with
+32 or 128 waypoint intervals and the exact endpoint tangents.
+Warm projection and intersection use the same 256-interval spline
+and a transverse line; broad-phase caches are warmed before timing.
+
+For larger lists, see the [AABB spatial benchmarks](spatial.md),
+which compare Rust's hierarchy against a cached linear broad phase.
 
 ## Please cite the original authors
 

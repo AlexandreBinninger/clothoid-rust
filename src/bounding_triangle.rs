@@ -29,14 +29,28 @@ pub(crate) struct Subarc {
 impl Subarc {
     fn new(curve: &impl QueryArc, a: f64, b: f64) -> Result<Self, Error> {
         let interval = Interval::new(curve, a, b)?;
+        Self::from_interval(
+            curve,
+            interval,
+            curve.query_heading(a)?,
+            curve.query_heading(b)?,
+        )
+    }
+
+    fn from_interval(
+        curve: &impl QueryArc,
+        interval: Interval,
+        theta0: f64,
+        theta1: f64,
+    ) -> Result<Self, Error> {
         let mut subarc = Self {
             interval,
             bounds: interval.bounds,
             vertices: None,
             padding: 0.,
         };
-        let (s0, c0) = curve.query_heading(a)?.sin_cos();
-        let (s1, c1) = curve.query_heading(b)?.sin_cos();
+        let (s0, c0) = theta0.sin_cos();
+        let (s1, c1) = theta1.sin_cos();
         let u = Point::new(c0, s0);
         let v = Point::new(c1, s1);
         let determinant = cross(u, v);
@@ -145,6 +159,7 @@ pub(crate) fn subarcs(curve: &impl QueryArc) -> Result<Option<Vec<Subarc>>, Erro
         [0., l, l]
     };
     let mut arcs = Vec::new();
+    let mut previous: Option<(f64, Point, f64)> = None;
     for cut in cuts.windows(2) {
         let [a, b] = [cut[0], cut[1]];
         if a == b {
@@ -174,7 +189,15 @@ pub(crate) fn subarcs(curve: &impl QueryArc) -> Result<Option<Vec<Subarc>>, Erro
             if hi <= lo {
                 return Ok(None);
             }
-            arcs.push(Subarc::new(curve, lo, hi)?);
+            let (p, theta0) = match previous {
+                Some((s, p, theta)) if s == lo => (p, theta),
+                _ => (curve.position_at(lo)?, curve.query_heading(lo)?),
+            };
+            let q = curve.position_at(hi)?;
+            let theta1 = curve.query_heading(hi)?;
+            let interval = Interval::with_points(curve, lo, hi, p, q)?;
+            arcs.push(Subarc::from_interval(curve, interval, theta0, theta1)?);
+            previous = Some((hi, q, theta1));
             start = end;
         }
     }

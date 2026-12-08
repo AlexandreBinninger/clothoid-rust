@@ -9,6 +9,11 @@
 //!
 //! Curvature varies linearly with arc length: `k(s) = k0 + dk * s`.
 //! All angles are in radians. Positive curvature turns counterclockwise.
+//! ISO offsets are positive to the left; negate the distance for SAE.
+//! Use one consistent length unit throughout. Fitting and geometric
+//! queries can return errors for ill-conditioned or unresolved inputs.
+//! See the repository's release and numerical guides for the supported
+//! domain and tolerance conventions.
 //!
 //! ```
 //! use clothoid::{Clothoid, Pose};
@@ -49,6 +54,7 @@ mod dubins_angles;
 mod fit;
 mod forward;
 pub mod fresnel;
+mod fresnel_polynomials;
 mod g2;
 mod g2_alternatives;
 mod g2_upstream;

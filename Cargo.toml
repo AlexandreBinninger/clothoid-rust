@@ -6,6 +6,7 @@ rust-version = "1.88"
 license = "BSD-2-Clause"
 description = "Native Rust port of Enrico Bertolazzi and Marco Frego’s Clothoids library"
 repository = "https://github.com/AlexandreBinninger/clothoid-rust"
+documentation = "https://docs.rs/clothoid-rust"
 readme = "README.md"
 keywords = ["clothoid", "geometry", "euler-spiral", "interpolation"]
 categories = ["mathematics", "science"]

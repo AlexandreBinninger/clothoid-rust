@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
@@ -27,3 +30,4 @@ jobs:
       - run: cargo +stable doc --locked --no-deps
         env:
           RUSTDOCFLAGS: "-D warnings"
+      - run: cargo +stable package --locked

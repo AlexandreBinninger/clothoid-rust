@@ -42,7 +42,8 @@ $$
 | --- | --- | --- |
 | Small phase | $\lvert q\rvert+\lvert b\rvert\le10^{-4}$ | Integrate the cubic Taylor polynomial exactly |
 | Linear phase (position only) | $q=0$ | Closed-form sinc expression |
-| Moderate phase | $D\le128$ | 8-, 12- or 16-point Gauss–Legendre quadrature, at most 11 panels |
+| Well-conditioned scalar phase | $D\le128$, $\lvert q\rvert\ge0.5$, $\lvert b\rvert\le4\lvert q\rvert+2$, $D<14\sqrt{\lvert q\rvert}$ | Canonical Fresnel primitive difference |
+| Other moderate phases | $D\le128$ | 8-, 12- or 16-point Gauss–Legendre quadrature, at most 11 panels |
 | Oscillatory phase | $D>128$ | Asymptotic endpoint primitives, plus a stationary contribution if needed |
 
 For a small phase, the truncation error before rounding is bounded by
@@ -114,7 +115,25 @@ $$
 \varphi(t)=\operatorname{sgn}(q)u^2+\varphi_*.
 $$
 
-For $\lvert u\rvert<7$, integrate this bounded phase by quadrature.
+For $\lvert u\rvert<7$, use the canonical primitive
+
+$$
+P(u)=\int_0^u e^{\mathrm{i}v^2}\,\mathrm{d}v.
+$$
+
+For $|u|<0.5$ it is evaluated by an integrated origin series.
+On each half-unit interval from $0.5$ to $7$, degree-23 local
+polynomials approximate both components using a bounded variable
+$z\in[-1,1]$. The coefficients are generated with 100-digit
+arithmetic using the classical Fresnel functions. Their estimated
+maximum high-precision interpolation error is below $10^{-19}$;
+binary64 rounding and the coordinate transform dominate the actual
+error. Moderate-phase differences of primitive values are used only
+in well-conditioned completed-square coordinates; otherwise the
+evaluator retains quadrature or the direct endpoint asymptotics.
+This reduces trigonometric calls on ordinary nonlinear curves
+and near stationary points.
+
 For $\lvert u\rvert\ge7$, combine the endpoint primitive with the
 analytic half-Gaussian:
 
@@ -146,9 +165,11 @@ nonstationary branch, where division by $q$ would amplify cancellation.
 - The generalized evaluator accepts finite inputs with
   $\lvert a\rvert\le2\times10^{15}$ and $\lvert b\rvert\le10^{15}$.
   Larger coefficients return `Error::NumericalRange`.
-- The regression corpus has 418 independent cases at 100 decimal digits,
-  including both curvature signs, zero and near-zero coefficients,
-  regime boundaries, stationary points and extreme phases.
+- The regression corpus has 1,352 independent cases at 100 decimal
+  digits: 418 original cases and 934 additional cases targeting
+  polynomial interval boundaries, dispatch guards, near-cancellation,
+  stationary points and general moderate phases. Both scalar and
+  weighted moment evaluators are checked.
 - If $M_k^*$ is the reference moment and $\widehat M_k$ is the
   computed value, the tests require both
 
@@ -160,9 +181,9 @@ $$
 \end{aligned}
 $$
 
-The worst observed absolute error was $9.66\times10^{-16}$; the worst
-relative error for moments with $\lvert M_k^*\rvert>10^{-14}$ was
-$8.56\times10^{-14}$. These are empirical regression results, not a
+The release-candidate stable-Rust run measured maximum absolute
+errors of $4.96\times10^{-16}$ on the original corpus and
+$1.16\times10^{-15}$ on the added corpus. These are empirical regression results, not a
 proof of uniform accuracy. Relative accuracy is not meaningful at
 exact zeros, and dimensional curve evaluation also involves rounding
 of physical lengths, positions and curvature coefficients.
@@ -176,6 +197,9 @@ and only needed here):
 ```sh
 python3 -m pip install mpmath
 python3 scripts/generate_fresnel_reference.py
+python3 scripts/generate_fresnel_fast_reference.py
+python3 scripts/generate_fresnel_primitives.py
+cargo fmt --all
 cargo test --test fresnel -- --nocapture
 ```
 
@@ -187,12 +211,13 @@ Run the dependency-free microbenchmark:
 cargo bench --bench evaluation
 ```
 
-The following local, optimized-build measurements compare the original
-fixed 16-point composite quadrature (4 radians/panel) against the new
-implementation, using the same benchmark. Times are the median of five
+The following **historical** optimized-build measurements record the
+initial transition from fixed 16-point composite quadrature
+(4 radians/panel) to the bounded evaluator, before the release-candidate
+canonical polynomial optimization. Times are the median of five
 batches; these are indicative, not portable performance guarantees.
 
-| Workload | Original | New | Approx. speedup |
+| Workload | Original | Initial bounded evaluator | Approx. speedup |
 | --- | ---: | ---: | ---: |
 | Near-straight position | 365 ns | 70 ns | 5.2× |
 | Moderate position | 1,160 ns | 520 ns | 2.2× |
@@ -205,9 +230,9 @@ evaluations per oscillatory integral, not from changing the tolerance.
 Compared with the original implementation, the new work is bounded
 independently of oscillation count over the supported domain.
 
-The benchmark measures Rust-native curve evaluation and fitting; it is
-not a comparison with the upstream C++ library. See the separate
-[upstream comparison](upstream-comparison.md) for those results.
+See the [current release-candidate benchmarks](upstream-comparison.md#performance-comparison)
+for the latest timings, including the original C++ library,
+ordinary and oscillatory evaluations, fitting and large spline queries.
 
 ## Please cite the original authors
 

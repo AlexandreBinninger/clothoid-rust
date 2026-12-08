@@ -97,7 +97,7 @@ impl Interval {
         Self::with_points(curve, a, b, curve.position_at(a)?, curve.position_at(b)?)
     }
 
-    fn with_points(
+    pub(crate) fn with_points(
         curve: &impl QueryArc,
         a: f64,
         b: f64,

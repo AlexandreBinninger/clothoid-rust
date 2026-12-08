@@ -100,6 +100,36 @@ static void benchmark() {
     a.intersect(b,hits);
     sink = hits.size();
   }, 1000));
+  for (int n : {32,128}) {
+    std::vector<double> x(n+1), y(n+1);
+    for(int i=0;i<=n;i++) { x[i]=8.*i/n; y[i]=std::sin(x[i]); }
+    std::string name="Clamped spline ("+std::to_string(n)+" arcs)";
+    print(name.c_str(), measure([&] {
+      G2lib::ClothoidList curve("spline_bench");
+      if (!curve.build_G2(n+1,x.data(),y.data(),std::atan(1.),std::atan(std::cos(8.))))
+        throw std::runtime_error("Spline benchmark failed");
+      sink=curve.length();
+    },n==32 ? 500 : 100));
+  }
+  std::vector<double> x(257), y(257);
+  for(int i=0;i<=256;i++) { x[i]=8.*i/256.; y[i]=std::sin(x[i]); }
+  G2lib::ClothoidList a("spline_bench"), b("cross_bench");
+  if (!a.build_G2(257,x.data(),y.data(),std::atan(1.),std::atan(std::cos(8.))))
+    throw std::runtime_error("Spline query benchmark failed");
+  double bx[2]={5.87,5.87}, by[2]={-2.,2.};
+  if (!b.build_G1(2,bx,by)) throw std::runtime_error("Line benchmark failed");
+  print("Spline projection (warm, 256 arcs)",measure([&] {
+    double px,py,s,t,d;
+    a.closest_point_ISO(5.84,0.3,px,py,s,t,d);
+    sink=d+s;
+  },2000));
+  print("Spline intersection (warm, 256 arcs)",measure([&] {
+    G2lib::IntersectList hits;
+    a.intersect(b,hits);
+    if (hits.size()!=1) throw std::runtime_error("Spline benchmark unexpected intersection count");
+    sink=hits.size();
+  },2000));
+
 }
 
 int main(int argc, char** argv) {

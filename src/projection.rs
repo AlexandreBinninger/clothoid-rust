@@ -48,7 +48,10 @@ struct Candidate {
 
 impl Candidate {
     fn new(curve: &impl QueryArc, s: f64, query: Point) -> Result<Self, Error> {
-        let p = curve.position_at(s)?;
+        Self::with_point(s, curve.position_at(s)?, query)
+    }
+
+    fn with_point(s: f64, p: Point, query: Point) -> Result<Self, Error> {
         let d = distance(query, p);
         if !d.is_finite() {
             return Err(Error::NumericalRange);
@@ -121,7 +124,8 @@ impl Clothoid {
         if l == 0.0 {
             return finish(self, best, query);
         }
-        best = best.better(Candidate::new(self, l, query)?);
+        let last = Candidate::new(self, l, query)?;
+        best = best.better(last);
         if self.curvature_rate() == 0.0 {
             if self.initial_curvature() == 0.0 {
                 let theta = reduced_heading(self, 0.)?;
@@ -143,23 +147,41 @@ impl Clothoid {
             let mut candidate = best;
             let mut converged = true;
             for &(a, b) in windows {
-                if let Some(next) = project_window(self, query, a, b, tolerance)? {
+                let left = if a == 0. {
+                    first
+                } else {
+                    Candidate::new(self, a, query)?
+                };
+                let right = if b == l {
+                    last
+                } else {
+                    Candidate::new(self, b, query)?
+                };
+                if let Some(next) = project_window(self, query, left, right, tolerance)? {
                     candidate = candidate.better(next);
                 } else {
                     converged = false;
-                    break;
                 }
             }
             if converged {
                 return finish(self, candidate, query);
             }
+            best = candidate;
         }
-        let root = Interval::new(self, 0., l)?;
+        let root = Interval::with_points(self, 0., l, first.p, last.p)?;
         let tol = projection_tolerance(self, &root, query, best, tolerance);
         let intervals = windows
             .unwrap_or_else(|| vec![(0., l)])
             .into_iter()
-            .map(|(a, b)| Interval::new(self, a, b))
+            .map(|(a, b)| {
+                let p = if a == 0. {
+                    first.p
+                } else {
+                    self.position_at(a)?
+                };
+                let q = if b == l { last.p } else { self.position_at(b)? };
+                Interval::with_points(self, a, b, p, q)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         best = bounded_candidate(self, query, best, tol, intervals)?;
         finish(self, best, query)
@@ -197,8 +219,8 @@ fn bounded_candidate(
 ) -> Result<Candidate, Error> {
     let mut queue = BinaryHeap::new();
     for interval in intervals {
-        best = best.better(Candidate::new(curve, interval.a, query)?);
-        best = best.better(Candidate::new(curve, interval.b, query)?);
+        best = best.better(Candidate::with_point(interval.a, interval.p, query)?);
+        best = best.better(Candidate::with_point(interval.b, interval.q, query)?);
         best = improve(curve, &interval, query, best)?;
         let lower = interval.point_lower_bound(query);
         if lower < best.d - tol {
@@ -353,18 +375,36 @@ fn circle_iter(
 fn project_window(
     curve: &impl QueryArc,
     query: Point,
-    a: f64,
-    b: f64,
+    left: Candidate,
+    right: Candidate,
     tolerance: f64,
 ) -> Result<Option<Candidate>, Error> {
+    let (a, b) = (left.s, right.s);
     let eps = tolerance
         .min(1e-12 * curve.length())
         .max(8. * f64::EPSILON * curve.length());
-    let left = Candidate::new(curve, a, query)?;
-    let right = Candidate::new(curve, b, query)?;
-    let left_decreasing = local_components(curve, query, left)?.0 < 0.;
-    let right_increasing = local_components(curve, query, right)?.0 > 0.;
+    let (left_t, _, ka) = local_components(curve, query, left)?;
+    let (right_t, _, kb) = local_components(curve, query, right)?;
+    let left_decreasing = left_t < 0.;
+    let right_increasing = right_t > 0.;
     let mut best = left.better(right);
+    // A unit-speed clothoid with linear curvature has a strictly
+    // convex squared-distance objective whenever K*(d_endpoint+h)<1.
+    // Then the endpoint derivative signs classify boundary minima,
+    // and at most one interior stationary point needs refinement.
+    let k = ka.abs().max(kb.abs());
+    if k * (best.d + (b - a)) < 1. - 64. * f64::EPSILON {
+        if !left_decreasing {
+            return Ok(Some(left));
+        }
+        if !right_increasing {
+            return Ok(Some(right));
+        }
+        let seed = if left.d <= right.d { left } else { right };
+        if let Some(c) = circle_iter(curve, query, seed, a, b, eps)? {
+            return Ok(Some(best.better(c)));
+        }
+    }
     for (eligible, seed) in [(left_decreasing, left), (right_increasing, right)] {
         if eligible {
             let Some(c) = circle_iter(curve, query, seed, a, b, eps)? else {
@@ -394,7 +434,13 @@ fn improve(
         return Err(Error::NumericalRange);
     }
     let s = (interval.a + interval.length() * t).clamp(interval.a, interval.b);
-    let candidate = Candidate::new(curve, s, query)?;
+    let candidate = if s == interval.a {
+        Candidate::with_point(s, interval.p, query)?
+    } else if s == interval.b {
+        Candidate::with_point(s, interval.q, query)?
+    } else {
+        Candidate::new(curve, s, query)?
+    };
     let candidate = refine(curve, query, candidate, interval.a, interval.b)?;
     Ok(best.better(candidate))
 }
@@ -409,18 +455,12 @@ fn refine(
     b: f64,
 ) -> Result<Candidate, Error> {
     for _ in 0..12 {
-        let (sin, cos) = curve.query_heading(c.s)?.sin_cos();
-        let residual = diff(c.p, query);
-        let f = dot(residual, Point::new(cos, sin));
-        let df = 1. + curve.query_curvature(c.s)? * dot(residual, Point::new(-sin, cos));
+        let (f, n, k) = local_components(curve, query, c)?;
+        let df = 1. + k * n;
         if !df.is_finite() || df <= 0.0 || !f.is_finite() {
             break;
         }
-        let mut delta = circle_step(
-            f,
-            dot(residual, Point::new(-sin, cos)),
-            curve.query_curvature(c.s)?,
-        );
+        let mut delta = circle_step(f, n, k);
         if !delta.is_finite() {
             delta = -f / df;
         }
