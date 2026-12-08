@@ -26,6 +26,7 @@ git -C /tmp/clothoid-upstream submodule update --init --recursive
 bash scripts/upstream/build.sh /tmp/clothoid-upstream /tmp/clothoid-upstream-build
 python3 scripts/upstream/generate.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_splines.py /tmp/clothoid-upstream-build/reference
+python3 scripts/upstream/generate_geometry.py /tmp/clothoid-upstream-build/reference
 cargo test --test upstream -- --nocapture
 ```
 
@@ -100,6 +101,23 @@ relative and the largest tangent discrepancy was approximately
 3.3e-14 radians on the tested machine. The natural boundary
 condition and explicit-state Hermite fallback are separately tested
 in Rust.
+
+### Geometry and biarcs
+
+The pinned C++ adapter also provides 24 bounding-box/projection/offset
+cases, 81 balanced-biarc cases, and four isolated-intersection cases.
+All corresponding Rust comparison tests pass:
+
+- Projection distance differences ≤ 8.89e-16 on the tested cases.
+- ISO offset position differences ≤ 2.13e-15.
+- Rust analytic boxes are contained in the upstream conservative boxes
+  within rounding tolerance (largest side gap approximately 0.00752).
+- Balanced biarc lengths and curvatures agree within 4.45e-16.
+- Intersection parameters agree within 2.77e-13.
+
+These results are specific to the frozen comparison corpus. The Rust
+query algorithms are initial independent adaptations and do not yet
+claim full upstream hard-case or performance parity.
 
 ## Performance comparison
 

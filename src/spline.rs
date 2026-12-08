@@ -195,6 +195,50 @@ impl ClothoidSpline {
     pub fn end(&self) -> Result<CurveSample, Error> {
         self.curve.end()
     }
+    /// Translate the spline while preserving waypoint parameters.
+    pub fn translated(&self, dx: f64, dy: f64) -> Result<Self, Error> {
+        self.with_transformed_curve(self.curve.translated(dx, dy)?)
+    }
+
+    /// Rotate about a fixed point, retaining the spline's waypoint structure.
+    pub fn rotated(&self, angle: f64, center: Point) -> Result<Self, Error> {
+        self.with_transformed_curve(self.curve.rotated(angle, center)?)
+    }
+
+    /// Uniformly scale the spline and its arc-length waypoint parameters.
+    pub fn scaled(&self, factor: f64, center: Point) -> Result<Self, Error> {
+        self.with_transformed_curve(self.curve.scaled(factor, center)?)
+    }
+
+    fn with_transformed_curve(&self, curve: CompositeCurve) -> Result<Self, Error> {
+        let mut waypoint_s = Vec::with_capacity(self.waypoint_s.len());
+        waypoint_s.push(0.);
+        for &s in &self.waypoint_s[1..] {
+            let (i, _) = self.curve.locate(s)?;
+            waypoint_s.push(curve.segment_ends()[i]);
+        }
+        Ok(Self {
+            curve,
+            waypoint_s,
+            method: self.method,
+        })
+    }
+
+    pub fn bounding_box(&self) -> Result<crate::BoundingBox, Error> {
+        self.curve.bounding_box()
+    }
+    pub fn project(&self, p: Point) -> Result<crate::Projection, Error> {
+        self.curve.project(p)
+    }
+    pub fn offset(&self, d: f64) -> Result<crate::CompositeOffsetCurve, Error> {
+        self.curve.offset(d)
+    }
+    pub fn trimmed(&self, start: f64, end: f64) -> Result<CompositeCurve, Error> {
+        self.curve.trimmed(start, end)
+    }
+    pub fn intersections(&self, other: &Self) -> Result<Vec<crate::Intersection>, Error> {
+        self.curve.intersections(&other.curve)
+    }
 }
 
 #[derive(Clone, Copy)]

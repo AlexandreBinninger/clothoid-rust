@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Generate frozen geometry and biarc outputs from the pinned C++ adapter."""
+import csv
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parents[2] / "tests/data"
+
+
+def cases():
+    for curve in [
+        (0, 0, 0, 0, 0, 4), (1, 2, 0.6, 0.5, 0, 5),
+        (0, 0, 0.3, -0.2, 0.15, 7), (0.3, -0.25, 0.7, -1.4, 0.7, 15),
+        (1, 0, 1.2, 0.7, -0.3, 8), (-1, 2, -0.5, 0, -0.6, 6),
+    ]:
+        for x, y in [(0, 0), (2, 1), (-1, 3), (5, -1)]:
+            yield "Q", list(curve) + [x, y, 0.37*curve[-1], 0.2]
+    for i in range(-4, 5):
+        for j in range(-4, 5):
+            yield "B", [0, 0, 0.5*i, 1, 0, 0.5*j]
+    yield "I", [0,0,0,0,0,4,2,-1,math.pi/2,0,0,3]
+    yield "I", [0,0,0,1,0,math.tau,-2,1,0,0,0,4]
+    yield "I", [0,0,0,-0.1,0.2,4,1,-1,math.pi/2,0.2,-0.1,3]
+    yield "I", [0,0,0,0.1,0.2,4,0,3,0,0.1,0.2,4]
+
+
+def main(runner):
+    rows = list(cases())
+    request = "".join(f"{i} {kind} " + " ".join(map(str, row)) + "\n"
+                      for i, (kind, row) in enumerate(rows))
+    result = subprocess.run([runner], input=request, text=True, capture_output=True,
+                            check=True, timeout=120)
+    outputs = {}
+    for line in result.stdout.splitlines():
+        if line.startswith("RESULT,"):
+            _, index, *values = line.split(",")
+            outputs[int(index)] = values
+    if len(outputs) != len(rows):
+        raise RuntimeError("Incomplete geometry comparison output")
+    schemas = {
+        "Q": ("upstream_geometry.csv", ["x0","y0","theta","k","dk","length","qx","qy","s","d"],
+              ["xmin","ymin","xmax","ymax","projection_s","projection_x","projection_y","distance","offset_x","offset_y"]),
+        "B": ("upstream_biarc.csv", ["x0","y0","theta0","x1","y1","theta1"],
+              ["length","length0","length1","kappa0","kappa1"]),
+        "I": ("upstream_intersections.csv", ["x0","y0","theta0","k0","dk0","length0","x1","y1","theta1","k1","dk1","length1"],
+              ["count","parameter_pairs"]),
+    }
+    for kind, (name, inputs, cols) in schemas.items():
+        count = failed = 0
+        with (DATA/name).open("w", newline="") as f:
+            writer = csv.writer(f, lineterminator="\n")
+            writer.writerow(inputs+["status"]+cols)
+            for i, (typ,row) in enumerate(rows):
+                if typ!=kind: continue
+                out=outputs[i]
+                if out[0]=="ok" and not all(math.isfinite(float(v)) for v in out[1:]):
+                    out=["error"]
+                if out[0]!="ok":
+                    failed+=1
+                    out=["error"]+[""]*len(cols)
+                elif kind=="I":
+                    out=out[:2]+[";".join(f"{s}:{t}" for s,t in zip(out[2::2],out[3::2]))]
+                writer.writerow(row+out)
+                count+=1
+        print(f"{name}: {count} cases, {failed} upstream failures")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

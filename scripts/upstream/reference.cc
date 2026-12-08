@@ -123,6 +123,38 @@ int main(int argc, char** argv) {
             << ',' << std::max(pos_error(a, b), pos_error(b, c))
             << ',' << std::max(heading_error(a, b), heading_error(b, c))
             << ',' << std::max(curvature_error(a, b), curvature_error(b, c));
+      } else if (type == 'Q') {
+        double x0,y0,th,k,dk,l,qx,qy,s,d;
+        if (!(in >> x0 >> y0 >> th >> k >> dk >> l >> qx >> qy >> s >> d)) return 2;
+        G2lib::ClothoidCurve curve("geometry_reference");
+        curve.build(x0,y0,th,k,dk,l);
+        double xmin,ymin,xmax,ymax,px,py,ps,pt,dist,ox,oy;
+        curve.bbox(xmin,ymin,xmax,ymax);
+        curve.closest_point_ISO(qx,qy,px,py,ps,pt,dist);
+        curve.eval_ISO(s,d,ox,oy);
+        out << ',' << xmin << ',' << ymin << ',' << xmax << ',' << ymax
+            << ',' << ps << ',' << px << ',' << py << ',' << dist << ',' << ox << ',' << oy;
+      } else if (type == 'B') {
+        double x0,y0,th0,x1,y1,th1;
+        if (!(in >> x0 >> y0 >> th0 >> x1 >> y1 >> th1)) return 2;
+        G2lib::Biarc curve("biarc_reference");
+        if (!curve.build(x0,y0,th0,x1,y1,th1)) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        out << ',' << curve.length() << ',' << curve.C0().length() << ',' << curve.C1().length()
+            << ',' << curve.C0().kappa_begin() << ',' << curve.C1().kappa_begin();
+      } else if (type == 'I') {
+        double x0,y0,th0,k0,dk0,l0,x1,y1,th1,k1,dk1,l1;
+        if (!(in >> x0 >> y0 >> th0 >> k0 >> dk0 >> l0 >> x1 >> y1 >> th1 >> k1 >> dk1 >> l1)) return 2;
+        G2lib::ClothoidCurve a("intersection_reference_a"), b("intersection_reference_b");
+        a.build(x0,y0,th0,k0,dk0,l0);
+        b.build(x1,y1,th1,k1,dk1,l1);
+        G2lib::IntersectList hits;
+        a.intersect(b,hits);
+        std::sort(hits.begin(),hits.end());
+        out << ',' << hits.size();
+        for (const auto& hit : hits) out << ',' << hit.first << ',' << hit.second;
       } else if (type == 'S' || type == 'P') {
         // P1 and P2 are the clamped and cyclic interpolation problems
         // in Bertolazzi & Frego's clothoid-spline paper.

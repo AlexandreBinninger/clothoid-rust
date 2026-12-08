@@ -27,6 +27,10 @@ Source layout:
 - `src/composite.rs`: continuity-validated clothoid lists
 - `src/spline.rs`: global waypoint-interpolating G² splines
 - `src/arc_length.rs`: shared evaluation interface
+- `src/geometry.rs`: transformations, trimming and bounds
+- `src/offset.rs`: regular parallel curves
+- `src/projection.rs`, `src/intersection.rs`: geometric queries
+- `src/biarc.rs`: balanced biarcs and biarc splines
 - `tests/`: public-API numerical regression tests
 
 ## Phase 2 — Numerical foundations and robust G¹ fitting
@@ -51,7 +55,8 @@ fixtures should be optional and testing-only.
 
 - [x] Shared arc-length curve interface.
 - [x] Composite clothoid curves with cumulative arc-length indexing and continuity validation.
-- [ ] Add biarcs.
+- [x] Balanced biarcs and initial G¹ biarc spline interpolation.
+- [ ] Port the variational biarc-spline optimization targets.
 - [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.
 - [ ] Broaden G² convergence testing and improve path length and shape selection.
 - [ ] Implement two-arc and clothoid-line-clothoid G² alternatives.
@@ -59,14 +64,17 @@ fixtures should be optional and testing-only.
 - [x] Prescribed waypoint G² states and Hermite fallback.
 - [x] Compare P1/P2 splines against pinned upstream.
 - [ ] Additional upstream variational spline targets (length, energy, curvature rate).
-- [ ] Add transformation, trimming and offset operations.
+- [x] Transformations, trimming, splitting and regular offsets.
+- [ ] Cusp and corner handling for nonregular offsets.
 
 ## Phase 4 — Geometric queries
 
-- Bounding boxes, including interior extrema.
-- Point projection and nearest-point distance.
-- Curve/curve intersection, with broad-phase pruning.
-- Efficient spatial indexing for large composite curves.
+- [x] Bounding boxes, including interior extrema.
+- [x] Initial point projection and nearest-point distance with bounded search.
+- [x] Initial isolated curve/curve intersections, with broad-phase pruning.
+- [x] Upstream geometry and biarc comparison fixtures.
+- [ ] Port the upstream specialized projection and intersection algorithms for broader difficult-case parity.
+- [ ] AABB hierarchy and efficient spatial indexing for large composite curves.
 
 ## Phase 5 — Release preparation
 

@@ -83,6 +83,26 @@ impl G2Curve {
     pub fn end(&self) -> Result<CurveSample, Error> {
         self.segments[2].end()
     }
+    /// Convert to the reusable clothoid list for geometric operations.
+    pub fn as_composite(&self) -> Result<crate::CompositeCurve, Error> {
+        crate::CompositeCurve::from_g2(self)
+    }
+
+    pub fn bounding_box(&self) -> Result<crate::BoundingBox, Error> {
+        let mut bbox = self.segments[0].bounding_box()?;
+        for segment in &self.segments[1..] {
+            bbox = bbox.union(&segment.bounding_box()?);
+        }
+        Ok(bbox)
+    }
+
+    pub fn project(&self, point: crate::Point) -> Result<crate::Projection, Error> {
+        self.as_composite()?.project(point)
+    }
+
+    pub fn offset(&self, d: f64) -> Result<crate::CompositeOffsetCurve, Error> {
+        self.as_composite()?.offset(d)
+    }
 }
 
 /// Fit three connected clothoids with G² continuity.

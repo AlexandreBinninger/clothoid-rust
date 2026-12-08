@@ -30,6 +30,7 @@ cargo test
 cargo run --example fit_g1
 cargo run --example fit_g2
 cargo run --example fit_spline
+cargo run --example geometry_operations
 cargo doc --open
 ```
 
@@ -102,8 +103,13 @@ interpolation additionally matches curvature.
 | Validated composite clothoid curves (G0/G1/G2) | Implemented |
 | Multi-point G² clothoid splines (natural, clamped, periodic) | Implemented |
 | Prescribed G² waypoint-state interpolation | Implemented |
-| Biarcs and additional spline optimization targets | Planned |
-| Bounding boxes, intersections and closest-point projection | Planned |
+| Transformations, trimming and splitting | Implemented |
+| Axis-aligned bounding boxes | Implemented |
+| Regular parallel offsets | Implemented |
+| Closest-point projection and distance | Initial implementation |
+| Isolated curve intersections | Initial implementation |
+| Biarcs and G¹ biarc splines | Initial implementation |
+| Additional spline optimization targets | Planned |
 | Independent high-precision references and performance benchmarks | Implemented |
 | Pinned upstream C++ comparison harness | Implemented |
 
@@ -172,6 +178,25 @@ Also available: clamped endpoint headings, periodic closed splines,
 explicit waypoint position/tangent/curvature constraints, and
 immutable composite curves with binary-search arc-length indexing.
 See [the spline documentation](docs/splines.md).
+
+## Geometry operations
+
+The port now supports translations, rotations, uniform scaling,
+trimming, splitting, tight axis-aligned bounds, regular ISO offsets,
+point projection, distance and isolated intersection queries.
+
+```rust
+use clothoid::{Clothoid, Point, Pose};
+
+let curve = Clothoid::new(Pose::new(0., 0., 0.1), -0.2, 0.15, 6.).unwrap();
+let bounds = curve.bounding_box().unwrap();
+let closest = curve.project(Point::new(2., 1.)).unwrap();
+let offset = curve.offset(0.2).unwrap();
+```
+
+Biarcs and G¹ biarc splines are also available. See
+[geometry.md](docs/geometry.md) for conventions, algorithms, query
+tolerances and numerical limitations.
 
 ## Development
 

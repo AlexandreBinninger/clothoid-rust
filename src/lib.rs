@@ -34,17 +34,28 @@
 #![forbid(unsafe_code)]
 
 mod arc_length;
+mod biarc;
 mod composite;
 mod curve;
 mod fit;
 pub mod fresnel;
 mod g2;
+mod geometry;
+mod intersection;
+mod offset;
+mod projection;
+mod query;
 mod spline;
 
 pub use arc_length::ArcLengthCurve;
+pub use biarc::{Biarc, BiarcSpline};
 pub use composite::{CompositeCurve, Continuity};
 pub use curve::{Clothoid, CurveSample, Point, Pose};
 pub use g2::{G2Curve, fit_g2};
+pub use geometry::BoundingBox;
+pub use intersection::Intersection;
+pub use offset::{CompositeOffsetCurve, OffsetCurve};
+pub use projection::Projection;
 pub use spline::{ClothoidSpline, SplineBoundary, SplineMethod};
 
 /// Errors returned by curve construction, evaluation and fitting.
@@ -72,6 +83,18 @@ pub enum Error {
     DiscontinuousJoin { index: usize },
     /// Too few points for the requested spline boundary condition.
     InsufficientPoints,
+    /// A uniform scale factor must be strictly positive.
+    InvalidScale,
+    /// Invalid bounding box or expansion margin.
+    InvalidBounds,
+    /// A parallel curve has a cusp or collapsed length.
+    SingularOffset,
+    /// Query tolerances must be finite and strictly positive.
+    InvalidTolerance,
+    /// A bounded geometric query exhausted its work or numerical resolution.
+    QueryLimit,
+    /// The curves overlap along an interval, so contact is not isolated.
+    NonIsolatedIntersection,
 }
 
 impl std::fmt::Display for Error {
@@ -94,6 +117,12 @@ impl std::fmt::Display for Error {
             Self::NoConvergence => "fitting did not converge to a valid solution",
             Self::EmptyCurve => "a composite curve needs at least one segment",
             Self::InsufficientPoints => "not enough points for the spline boundary condition",
+            Self::InvalidScale => "scale factor must be strictly positive",
+            Self::InvalidBounds => "invalid bounds or expansion margin",
+            Self::SingularOffset => "parallel curve has a cusp or collapses",
+            Self::InvalidTolerance => "query tolerance must be strictly positive",
+            Self::QueryLimit => "geometric query reached its work or numerical resolution limit",
+            Self::NonIsolatedIntersection => "curves have a non-isolated overlap",
             Self::ZeroLengthSegment { .. } | Self::DiscontinuousJoin { .. } => unreachable!(),
         })
     }

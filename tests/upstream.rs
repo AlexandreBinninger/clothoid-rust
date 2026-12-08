@@ -245,3 +245,119 @@ fn upstream_spline_comparison() {
         "Spline P1/P2: {count} cases; max relative length difference {worst_length:e}, heading difference {worst_heading:e}"
     );
 }
+
+#[test]
+fn upstream_geometry_comparison() {
+    use clothoid::Point;
+    let mut count = 0;
+    let (mut max_distance, mut max_offset, mut max_box_gap) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for line in include_str!("data/upstream_geometry.csv").lines().skip(1) {
+        let v: Vec<_> = line.split(',').collect();
+        let curve = Clothoid::new(
+            Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+            f(&v, 3),
+            f(&v, 4),
+            f(&v, 5),
+        )
+        .unwrap();
+        assert_eq!(v[10], "ok");
+        let b = curve.bounding_box().unwrap();
+        // Upstream's geometric boxes are conservative, not claimed tight.
+        let gaps = [
+            b.min().x - f(&v, 11),
+            b.min().y - f(&v, 12),
+            f(&v, 13) - b.max().x,
+            f(&v, 14) - b.max().y,
+        ];
+        for gap in gaps {
+            assert!(gap >= -1e-9 * curve.length(), "bounding box mismatch {b:?}");
+            max_box_gap = max_box_gap.max(gap);
+        }
+        let p = curve.project(Point::new(f(&v, 6), f(&v, 7))).unwrap();
+        let d = (p.distance - f(&v, 18)).abs();
+        max_distance = max_distance.max(d);
+        assert!(
+            d < 1e-8 * curve.length(),
+            "projection mismatch {p:?}, C++ {}",
+            f(&v, 18)
+        );
+        let offset = curve.offset_position_at(f(&v, 8), f(&v, 9)).unwrap();
+        let error = (offset.x - f(&v, 19)).hypot(offset.y - f(&v, 20));
+        max_offset = max_offset.max(error);
+        assert!(error < 1e-10 * curve.length());
+        count += 1;
+    }
+    assert_eq!(count, 24);
+    println!(
+        "Geometry: {count} cases, max distance difference {max_distance:e}, offset difference {max_offset:e}, max bbox conservatism gap {max_box_gap:e}"
+    );
+}
+
+#[test]
+fn upstream_biarc_comparison() {
+    use clothoid::Biarc;
+    let mut count = 0;
+    let mut max_difference = 0.0_f64;
+    for line in include_str!("data/upstream_biarc.csv").lines().skip(1) {
+        let v: Vec<_> = line.split(',').collect();
+        assert_eq!(v[6], "ok");
+        let curve = Biarc::fit_g1(
+            Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+            Pose::new(f(&v, 3), f(&v, 4), f(&v, 5)),
+        )
+        .unwrap();
+        let values = [
+            curve.length(),
+            curve.arcs()[0].length(),
+            curve.arcs()[1].length(),
+            curve.arcs()[0].initial_curvature(),
+            curve.arcs()[1].initial_curvature(),
+        ];
+        for (i, &value) in values.iter().enumerate() {
+            let d = (value - f(&v, 7 + i)).abs();
+            max_difference = max_difference.max(d);
+            assert!(d < 1e-10, "biarc disparity {v:?}");
+        }
+        count += 1;
+    }
+    assert_eq!(count, 81);
+    println!("Biarc: {count} cases, max parameter difference {max_difference:e}");
+}
+
+#[test]
+fn upstream_intersection_comparison() {
+    let mut count = 0;
+    let mut max_difference = 0.0_f64;
+    for line in include_str!("data/upstream_intersections.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        let build = |offset: usize| {
+            Clothoid::new(
+                Pose::new(f(&v, offset), f(&v, offset + 1), f(&v, offset + 2)),
+                f(&v, offset + 3),
+                f(&v, offset + 4),
+                f(&v, offset + 5),
+            )
+            .unwrap()
+        };
+        let (a, b) = (build(0), build(6));
+        assert_eq!(v[12], "ok");
+        let hits = a.intersections(&b).unwrap();
+        assert_eq!(hits.len(), v[13].parse::<usize>().unwrap());
+        if !v[14].is_empty() {
+            for (hit, pair) in hits.iter().zip(v[14].split(';')) {
+                let (s, t) = pair.split_once(':').unwrap();
+                let error = (hit.s - s.parse::<f64>().unwrap())
+                    .abs()
+                    .max((hit.other_s - t.parse::<f64>().unwrap()).abs());
+                max_difference = max_difference.max(error);
+                assert!(error < 1e-9);
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, 4);
+    println!("Intersections: {count} cases, max parameter difference {max_difference:e}");
+}
