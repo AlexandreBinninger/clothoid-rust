@@ -1,0 +1,10 @@
+[package]
+name = "clothoid-bindings"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "BSD-2-Clause"
+publish = false
+
+[dependencies]
+clothoid-rust = "=0.1.0"

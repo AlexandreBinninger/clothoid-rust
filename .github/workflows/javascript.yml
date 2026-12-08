@@ -1,0 +1,60 @@
+name: JavaScript / WebAssembly package
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'bindings/shared/**'
+      - 'bindings/javascript/**'
+      - '.github/workflows/javascript.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'bindings/shared/**'
+      - 'bindings/javascript/**'
+      - '.github/workflows/javascript.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the tested npm archive (trusted publisher required)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo install wasm-pack --version 0.14.0 --locked
+      - run: python3 bindings/javascript/build.py
+      - run: python3 bindings/javascript/test_package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: bindings/javascript/dist/*.tgz
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+          path: dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm publish dist/*.tgz --access public

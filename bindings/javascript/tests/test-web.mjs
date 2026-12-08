@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import init, { Curve } from 'clothoid-rust/web';
+const wasm = new URL('clothoid_wasm_bg.wasm', import.meta.resolve('clothoid-rust/web'));
+await init({ module_or_path: readFileSync(wasm) });
+const c = new Curve(0, 0, 0, 0, .1, 5);
+const p = c.sample(2.5);
+assert.ok(Math.abs(p.curvature - .25) < 1e-12);
+p.free(); c.free();
+console.log('Explicit web initialization passed');

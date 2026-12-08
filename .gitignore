@@ -25,3 +25,12 @@ rustc-ice-*.txt
 
 # Generated WebAssembly playground output
 /playground/dist/
+
+# Language binding build artifacts
+/bindings/javascript/dist/
+/bindings/python/dist/
+/bindings/python/.venv/
+/bindings/python/python/clothoid_rust/*.so
+**/__pycache__/
+*.whl
+*.tgz

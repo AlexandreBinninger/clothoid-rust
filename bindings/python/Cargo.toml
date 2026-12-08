@@ -1,0 +1,15 @@
+[package]
+name = "clothoid-python"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "BSD-2-Clause"
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+clothoid-bindings = { path = "../shared" }
+pyo3 = { version = "0.30.1", features = ["abi3-py310", "extension-module"] }

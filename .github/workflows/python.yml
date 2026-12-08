@@ -1,0 +1,99 @@
+name: Python wheels
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'bindings/shared/**'
+      - 'bindings/python/**'
+      - 'Cargo.toml'
+      - '.github/workflows/python.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'bindings/shared/**'
+      - 'bindings/python/**'
+      - '.github/workflows/python.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish tested artifacts to PyPI (trusted publisher required)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            manylinux: '2_28'
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: '2_28'
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            manylinux: 'auto'
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            manylinux: 'auto'
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            manylinux: 'auto'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: v1.16.0
+          working-directory: bindings/python
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --locked --compatibility pypi --out dist
+      - run: python -m pip install --no-index --find-links bindings/python/dist clothoid-rust==0.1.0
+      - run: python -m unittest discover -s bindings/python/tests -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.target }}
+          path: bindings/python/dist/*.whl
+          if-no-files-found: error
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install maturin==1.16.0
+      - run: maturin sdist --out dist
+        working-directory: bindings/python
+      - run: python -m pip install --no-build-isolation --no-deps bindings/python/dist/*.tar.gz
+      - run: python -m unittest discover -s bindings/python/tests -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-source
+          path: bindings/python/dist/*.tar.gz
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/

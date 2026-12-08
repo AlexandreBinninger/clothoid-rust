@@ -1,0 +1,25 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "clothoid-rust"
+version = "0.1.0"
+description = "Python bindings for the independent Rust port of Bertolazzi and Frego's Clothoids library"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "BSD-2-Clause"
+license-files = ["LICENSE", "LICENSE-UPSTREAM"]
+keywords = ["clothoid", "geometry", "euler-spiral", "interpolation"]
+classifiers = ["Programming Language :: Rust", "Programming Language :: Python :: 3", "Topic :: Scientific/Engineering :: Mathematics"]
+
+[project.urls]
+Repository = "https://github.com/AlexandreBinninger/clothoid-rust"
+Upstream = "https://github.com/ebertolazzi/Clothoids"
+Playground = "https://alexandrebinninger.github.io/clothoid-rust/"
+Research = "https://github.com/AlexandreBinninger/clothoid-rust/blob/main/docs/credits.md"
+
+[tool.maturin]
+python-source = "python"
+module-name = "clothoid_rust._native"
+locked = true

@@ -84,12 +84,11 @@ The archive must include `LICENSE`, `LICENSE-UPSTREAM`,
 Cargo verifies the archive by rebuilding it.
 
 Local stable and Rust 1.88.0 validation succeeded on x86_64 macOS.
-The intended registry name `clothoid-rust` was not registered when
-checked on 2026-12-08; availability must be rechecked at publication.
-Before publishing, confirm the final cross-platform CI run and
-registry authorization. Publication and tagging are explicit
-maintainer actions; the release-candidate workflow does not
-automatically publish a crate.
+Version 0.1.0 is available on [crates.io](https://crates.io/crates/clothoid-rust)
+and as a [GitHub release](https://github.com/AlexandreBinninger/clothoid-rust/releases/tag/v0.1.0).
+For later releases, confirm the final cross-platform CI run and registry
+authorization. Publication and tagging remain explicit maintainer actions.
+See the [binding release guide](bindings.md) for PyPI and npm.
 
 ## Scientific credit
 

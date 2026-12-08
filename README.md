@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/AlexandreBinninger/clothoid-rust/actions/workflows/ci.yml"><img src="https://github.com/AlexandreBinninger/clothoid-rust/actions/workflows/ci.yml/badge.svg" alt="Rust CI"></a>
   <img src="https://img.shields.io/badge/Rust-1.88%2B-f74c00?logo=rust&amp;logoColor=white" alt="Rust 1.88 or later">
+  <a href="https://crates.io/crates/clothoid-rust"><img src="https://img.shields.io/crates/v/clothoid-rust" alt="crates.io"></a>
   <img src="https://img.shields.io/badge/dependencies-none-148d87" alt="No external dependencies">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--2--Clause-465d65" alt="BSD 2-Clause license"></a>
 </p>
@@ -98,7 +99,13 @@ smoothly without abrupt curvature changes.
 Requires **Rust 1.88 or later**. No C++, CMake, Python or MATLAB is
 required to use the library.
 
-Add the port from GitHub to your `Cargo.toml`:
+Install the published crate from [crates.io](https://crates.io/crates/clothoid-rust):
+
+```sh
+cargo add clothoid-rust
+```
+
+Or add the development version from GitHub to your `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -123,6 +130,17 @@ fn main() -> Result<(), clothoid::Error> {
     Ok(())
 }
 ```
+
+## Other languages
+
+The same Rust core is exposed through lightweight bindings (initial releases
+cover common geometry, not every Rust API):
+
+- [Python — native extension, with NumPy plotting examples](bindings/python/README.md).
+- [JavaScript / TypeScript — browser and Node.js WebAssembly](bindings/javascript/README.md).
+
+See the [binding build and release guide](docs/bindings.md) for installation,
+local development and registry publication.
 
 ## Features
 

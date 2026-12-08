@@ -1,0 +1,23 @@
+{
+  "name": "clothoid-rust",
+  "version": "0.1.0",
+  "description": "WebAssembly bindings to the independent Rust port of Bertolazzi and Frego's Clothoids library",
+  "license": "BSD-2-Clause",
+  "type": "module",
+  "repository": { "type": "git", "url": "git+https://github.com/AlexandreBinninger/clothoid-rust.git", "directory": "bindings/javascript" },
+  "homepage": "https://alexandrebinninger.github.io/clothoid-rust/",
+  "keywords": ["clothoid", "euler-spiral", "geometry", "wasm", "spline"],
+  "exports": {
+    ".": {
+      "node": { "types": "./node.d.mts", "default": "./node.mjs" },
+      "types": "./web.d.mts",
+      "default": "./web.mjs"
+    },
+    "./web": { "types": "./web.d.mts", "default": "./web.mjs" }
+  },
+  "main": "./node.mjs",
+  "types": "./node.d.mts",
+  "files": ["clothoid_wasm.js", "clothoid_wasm.d.ts", "clothoid_wasm_bg.wasm", "node.mjs", "node.d.mts", "web.mjs", "web.d.mts", "LICENSE", "LICENSE-UPSTREAM", "README.md"],
+  "engines": { "node": ">=18" },
+  "publishConfig": { "access": "public" }
+}
