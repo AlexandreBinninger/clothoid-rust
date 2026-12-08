@@ -1,164 +1,130 @@
-# clothoid-rust
+<p align="center">
+  <img src="docs/assets/clothoid-logo.svg" alt="Ferris holding a teal Euler spiral" width="360">
+</p>
 
-**Native Rust port of [Clothoids][upstream], the original C++ library
-by Enrico Bertolazzi and Marco Frego.**
+<h1 align="center">clothoid-rust</h1>
 
-This project is dedicated to bringing the original Clothoids library
-and its authors' mathematical work to the Rust ecosystem. The
-original authors deserve the primary scientific credit for the
-clothoid algorithms, spline formulations and reference implementation
-on which this port is based. We are grateful for their research and
-for making the library available under a permissive license.
+<p align="center">
+  <strong>Native Rust port of <a href="https://github.com/ebertolazzi/Clothoids">Clothoids</a></strong><br>
+  The original C++ library and mathematical research by <strong>Enrico Bertolazzi</strong> and <strong>Marco Frego</strong>.
+</p>
 
-- [Original Clothoids repository][upstream]
-- [Original Clothoids documentation][upstream-docs]
-- [Acknowledgements and original papers](docs/credits.md)
+<p align="center">
+  <a href="https://github.com/AlexandreBinninger/clothoid-rust/actions/workflows/ci.yml"><img src="https://github.com/AlexandreBinninger/clothoid-rust/actions/workflows/ci.yml/badge.svg" alt="Rust CI"></a>
+  <img src="https://img.shields.io/badge/Rust-1.88%2B-f74c00?logo=rust&amp;logoColor=white" alt="Rust 1.88 or later">
+  <img src="https://img.shields.io/badge/dependencies-none-148d87" alt="No external dependencies">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--2--Clause-465d65" alt="BSD 2-Clause license"></a>
+</p>
 
-This is an independent Rust port, not an official distribution or
-a drop-in C++ API replacement. The goal is progressive mathematical
-and functional parity with the original project, adapting algorithms
-to an idiomatic, safe Rust API and validating results against both
-independent references and the original C++ implementation.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#examples">Examples</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#please-cite-the-original-research">Citations</a>
+</p>
 
-## Getting started
+---
 
-Requires Rust 1.88 or later. The initial implementation has no external
-dependencies and does not require C++, CMake, Python or MATLAB.
+A safe, dependency-free, native Rust port of the original **Clothoids**
+library for planar Euler spirals, Hermite interpolation, curvature-continuous
+splines and geometric queries.
 
-```sh
-cargo test
-cargo run --example fit_g1
-cargo run --example fit_g2
-cargo run --example fit_spline
-cargo run --example geometry_operations
-cargo doc --open
-```
+The original authors deserve the primary scientific credit for the
+formulations, algorithms and reference implementation on which this port
+is based. We gratefully acknowledge their work. This is an independent
+port pursuing progressive mathematical and functional parity, rather than
+a C++ wrapper or an official distribution.
 
-For local use from another Cargo project:
+[Original repository][upstream] · [Original documentation][upstream-docs] · [Full acknowledgements and papers](docs/credits.md)
+
+## What is a clothoid?
+
+A clothoid, also known as an *Euler spiral*, is an arc-length-parameterized
+curve whose curvature changes linearly with distance along the curve.
+
+![A two-sided Euler spiral showing negative and positive curvature, with a graph of curvature increasing linearly through zero](docs/assets/euler-spiral.svg)
+
+The defining equations are κ(s) = κ₀ + κ′s and
+θ(s) = θ₀ + κ₀s + κ′s²/2. Position is the integral of the unit tangent
+(cos θ(s), sin θ(s)). If κ′ = 0, the curve is a circular arc; if both κ₀
+and κ′ are zero, it is a straight segment. All three are represented by
+the same Rust type.
+
+G¹ interpolation matches positions and tangent directions; G² also
+matches curvature. Clothoid splines can therefore join curves smoothly
+without abrupt curvature changes.
+
+## Quick start
+
+Requires **Rust 1.88 or later**. No C++, CMake, Python or MATLAB is
+required to use the library.
+
+Add the port from GitHub to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-clothoid-rust = { path = "../clothoid-rust" }
+clothoid-rust = { git = "https://github.com/AlexandreBinninger/clothoid-rust.git" }
 ```
 
-The library is imported as `clothoid`.
-
-## Example
-
-Construct a clothoid whose curvature grows from zero to 0.5 over five
-units of arc length:
+Or use `path = "../clothoid-rust"` for a local checkout. The library is
+imported as `clothoid`.
 
 ```rust
 use clothoid::{Clothoid, Pose};
 
 fn main() -> Result<(), clothoid::Error> {
+    // Initial curvature 0, curvature rate 0.1, arc length 5.
     let curve = Clothoid::new(Pose::new(0.0, 0.0, 0.0), 0.0, 0.1, 5.0)?;
+
     let midpoint = curve.sample(2.5)?;
     let endpoint = curve.end()?;
 
     println!("{midpoint:?}");
     println!("{endpoint:?}");
-
-    // Find a curve between two specified positions and tangent headings.
-    let fitted = Clothoid::fit_g1(
-        Pose::new(0.0, 0.0, 0.0),
-        Pose::new(4.0, 2.0, 0.8),
-    )?;
-
-    println!("Length: {}", fitted.length());
     Ok(())
 }
 ```
 
-## Geometry and conventions
+## Features
 
-A clothoid is described by its starting pose (x₀, y₀, θ₀), initial curvature
-κ₀, curvature rate κ′, and arc length L. At arc length s:
+![Real examples generated by the Rust library: G1 fitting, a G2 spline through waypoints, and geometric queries showing a bounding box, offset and closest-point projection](docs/assets/curve-examples.svg)
 
-- κ(s) = κ₀ + κ′ s
-- θ(s) = θ₀ + κ₀ s + κ′ s² / 2
-- x(s) = x₀ + ∫₀ˢ cos θ(t) dt
-- y(s) = y₀ + ∫₀ˢ sin θ(t) dt
-
-Angles are in radians, positive curvature turns counterclockwise, and
-evaluation is restricted to 0 ≤ s ≤ L. Negative curvature is supported.
-Straight segments (κ₀ = κ′ = 0) and circular arcs (κ′ = 0) share the same
-representation as general clothoids.
-
-G¹ interpolation matches endpoint positions and tangent directions; G²
-interpolation additionally matches curvature.
-
-## Implementation status
-
-| Capability | Status |
+| Area | Implemented capabilities |
 | --- | --- |
-| Point, pose and planar clothoid representation | Implemented |
-| Straight segments and circular arcs | Implemented |
-| Position, heading, curvature, tangent and normal | Implemented |
-| Reverse traversal | Implemented |
-| Single-clothoid G¹ Hermite interpolation | Implemented, safeguarded solver |
-| Specialized generalized Fresnel integrals (moments 0–2) | Implemented |
-| Three-clothoid G² Hermite interpolation | Initial implementation |
-| Shared arc-length evaluation interface | Implemented |
-| Validated composite clothoid curves (G0/G1/G2) | Implemented |
-| Multi-point G² clothoid splines (natural, clamped, periodic) | Implemented |
-| Prescribed G² waypoint-state interpolation | Implemented |
-| Transformations, trimming and splitting | Implemented |
-| Axis-aligned bounding boxes | Implemented |
-| Regular parallel offsets | Implemented |
-| Closest-point projection and distance | Initial implementation |
-| Isolated curve intersections | Initial implementation |
-| Biarcs and G¹ biarc splines | Initial implementation |
-| Additional spline optimization targets | Planned |
-| Independent high-precision references and performance benchmarks | Implemented |
-| Pinned upstream C++ comparison harness | Implemented |
+| **Curve primitives** | Clothoid, straight segment, circle arc, biarc; position, heading, curvature, tangent and normal |
+| **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
+| **Hermite fitting** | G¹ single-clothoid fitting and G² three-clothoid fitting |
+| **Splines** | Multi-point G² natural, clamped and closed periodic splines; prescribed waypoint states; initial G¹ biarc splines |
+| **Composite curves** | Shared arc-length trait, validated G⁰/G¹/G² joins, binary-search segment lookup and reversal |
+| **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
+| **Queries** | Closest-point projection, distance and isolated intersections with broad-phase pruning |
 
-## Generalized Fresnel integrals
+The port is **under active development**. G² fitting, projection, intersection
+and biarc spline implementations are still being extended toward the
+original library's full robustness and feature set. See the
+[development roadmap](ROADMAP.md) for remaining work.
 
-The public numerical API uses the same phase convention as the upstream library:
+## Examples
+
+### G¹ Hermite interpolation
+
+Fit a single clothoid between two endpoint poses:
 
 ```rust
-use clothoid::fresnel::{generalized, generalized_moments};
+use clothoid::{Clothoid, Pose};
 
-let value = generalized(2.0, -0.5, 0.1).unwrap();
-let moments = generalized_moments(2.0, -0.5, 0.1).unwrap();
+let curve = Clothoid::fit_g1(
+    Pose::new(0.0, 0.0, 0.0),
+    Pose::new(4.0, 2.0, 0.8),
+).unwrap();
 ```
 
-Here `generalized(a, b, c)` returns the cosine and sine integrals of
-θ(t) = a t²/2 + b t + c on [0, 1]. `generalized_moments` also returns
-the integrals weighted by t and t², useful for interpolation Jacobians.
+### Curvature-continuous splines
 
-The implementation uses three numerical regimes:
-
-- Small phase: cancellation-resistant Taylor expansion (cubic order).
-- Moderate phase: bounded composite 8/12/16-point Gauss–Legendre quadrature.
-- Highly oscillatory phase: asymptotic endpoint primitives and, when
-  relevant, an analytical Gaussian stationary-phase contribution with
-  compensated phase arithmetic.
-
-Work is bounded independently of the number of oscillations. Lines and
-circular arcs also retain their closed-form geometric evaluators.
-
-The supported generalized integral domain is finite coefficients with
-|a| ≤ 2×10¹⁵ and |b| ≤ 10¹⁵; the constant phase c may be any finite
-binary64 value. Outside the supported range, an error is returned rather
-than silently aliasing oscillations. Accuracy is primarily absolute;
-relative error can deteriorate for integrals close to zero, and very
-large geometric inputs can still exceed the representable range of
-dimensional parameters or coordinates.
-
-The G¹ solver uses damped Newton iteration and a safeguarded root
-bracket fallback, including improved angle-branch handling. The initial
-G² solver uses an analytic Fresnel-moment Jacobian to fit a piecewise
-linear curvature profile over three clothoids. Neither guarantees
-global convergence or shortest length, and specified winding numbers
-are not supported. See [docs/interpolation.md](docs/interpolation.md).
-
-## Multi-point clothoid splines
-
-Following the seminal spline formulation of Bertolazzi and Frego,
-the port globally solves for tangent directions that enforce
-curvature continuity between consecutive clothoid intervals.
+The multi-point solver follows the formulation of Bertolazzi and Frego,
+globally solving the waypoint tangent directions to enforce curvature
+continuity.
 
 ```rust
 use clothoid::{ClothoidSpline, Point};
@@ -169,36 +135,77 @@ let points = [
     Point::new(2.5, 1.2),
     Point::new(4.0, 0.3),
 ];
-
 let spline = ClothoidSpline::interpolate(&points).unwrap();
 let midpoint = spline.sample(spline.length() / 2.0).unwrap();
 ```
 
-Also available: clamped endpoint headings, periodic closed splines,
-explicit waypoint position/tangent/curvature constraints, and
-immutable composite curves with binary-search arc-length indexing.
-See [the spline documentation](docs/splines.md).
+Clamped endpoint headings, periodic closure and explicit tangent/curvature
+states are also supported.
 
-## Geometry operations
-
-The port now supports translations, rotations, uniform scaling,
-trimming, splitting, tight axis-aligned bounds, regular ISO offsets,
-point projection, distance and isolated intersection queries.
+### Geometric operations
 
 ```rust
 use clothoid::{Clothoid, Point, Pose};
 
-let curve = Clothoid::new(Pose::new(0., 0., 0.1), -0.2, 0.15, 6.).unwrap();
+let curve = Clothoid::new(Pose::new(0.0, 0.0, 0.1), -0.2, 0.15, 6.0).unwrap();
+
 let bounds = curve.bounding_box().unwrap();
-let closest = curve.project(Point::new(2., 1.)).unwrap();
+let closest = curve.project(Point::new(2.0, 1.0)).unwrap();
 let offset = curve.offset(0.2).unwrap();
+let (left, right) = curve.split_at(3.0).unwrap();
 ```
 
-Biarcs and G¹ biarc splines are also available. See
-[geometry.md](docs/geometry.md) for conventions, algorithms, query
-tolerances and numerical limitations.
+### Run the examples
 
-## Development
+From a checkout of this repository:
+
+```sh
+cargo run --example fit_g1
+cargo run --example fit_g2
+cargo run --example fit_spline
+cargo run --example geometry_operations
+```
+
+The interpolation examples export sampled curves as CSV.
+
+## Numerical accuracy
+
+The Rust port is tested against both independent high-precision references
+and a pinned build of the original C++ library. The comparison harness is
+optional; everyday Rust tests run offline without C++.
+
+| Validation corpus | Cases |
+| --- | ---: |
+| 100-decimal-digit Fresnel references | 418 |
+| G¹ / G² upstream fits | 293 / 82 |
+| P1/P2 upstream spline comparisons | 12 |
+| Geometry, biarcs and intersection comparisons | 109 |
+
+See [numerical methods](docs/numerics.md) and the
+[upstream comparison report](docs/upstream-comparison.md) for measured
+accuracy, benchmarks, reproducibility and known limitations. The supported
+generalized Fresnel input domain is finite coefficients with
+|a| ≤ 2×10¹⁵ and |b| ≤ 10¹⁵, with the phase
+convention a t²/2 + b t + c.
+
+## Documentation
+
+| Guide | Contents |
+| --- | --- |
+| [Numerical methods](docs/numerics.md) | Generalized Fresnel integrals, precision and performance |
+| [Hermite interpolation](docs/interpolation.md) | G¹ and G² formulations and solver details |
+| [Composite curves and splines](docs/splines.md) | Global indexing, natural/clamped/periodic splines |
+| [Geometric operations](docs/geometry.md) | Transformations, bounds, offsets, projections, intersections and biarcs |
+| [Upstream comparison](docs/upstream-comparison.md) | Pinned C++ reference, results and benchmarks |
+| [Roadmap](ROADMAP.md) | Remaining features and port priorities |
+| [Credits and bibliography](docs/credits.md) | Original authors and scientific publications |
+
+Generate and open the Rust API documentation locally:
+```sh
+cargo doc --open
+```
+
+### Development
 
 ```sh
 cargo fmt --all -- --check
@@ -208,10 +215,10 @@ cargo test --doc
 cargo bench --bench evaluation
 ```
 
-See [docs/numerics.md](docs/numerics.md) for numerical methods, measured
-accuracy and benchmark results, and [ROADMAP.md](ROADMAP.md) for the
-remaining port milestones. The [upstream comparison](docs/upstream-comparison.md)
-includes accuracy and performance results against the pinned C++ library.
+The vector diagrams are generated directly from the Rust implementation.
+To regenerate them, run `cargo run --example generate_readme_assets`.
+
+---
 
 ## Original authors and acknowledgements
 
@@ -239,6 +246,10 @@ The Rust code is licensed under [LICENSE](LICENSE); the
 [upstream license and original copyright notice](LICENSE-UPSTREAM)
 are also reproduced for attribution. Any direct translations of upstream
 source retain the original copyright and license conditions.
+
+The logo features Ferris, created by **Karen Rustad Tölva** and released
+under CC0; see the [artwork credits](docs/assets/README.md) and
+[rustacean.net](https://rustacean.net/).
 
 ## Please cite the original research
 
