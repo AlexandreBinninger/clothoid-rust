@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102c32">
+  <title>Clothoid playground · Rust + WebAssembly</title>
+  <meta name="description" content="Explore Euler spirals, fit endpoint tangents, build smooth splines, and project points with the Clothoids Rust port running in your browser.">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Clothoid playground home"><span class="brand-mark">∿</span> clothoid<span class="brand-muted">/playground</span></a>
+    <div class="top-links"><span class="wasm-pill" id="engine"><span class="status-dot"></span> Loading Rust engine</span><a href="https://github.com/AlexandreBinninger/clothoid-rust" target="_blank" rel="noopener">Source ↗</a></div>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <div class="eyebrow">THE GEOMETRY LAB</div>
+        <h1>Curves that <em>turn smoothly.</em></h1>
+        <p>Move the controls. Drag the points. See how curvature shapes a curve — every calculation runs in Rust, right here in your browser.</p>
+      </div>
+      <img class="mascot" src="./clothoid-logo.svg" alt="Ferris carrying an Euler spiral">
+    </section>
+    <nav class="tabs" role="tablist" aria-label="Interactive examples">
+      <button class="tab active" data-mode="explore" role="tab" aria-selected="true" aria-controls="workspace"><span class="tab-number">01</span> Euler spiral</button>
+      <button class="tab" data-mode="hermite" role="tab" aria-selected="false" aria-controls="workspace"><span class="tab-number">02</span> Endpoint fitting</button>
+      <button class="tab" data-mode="spline" role="tab" aria-selected="false" aria-controls="workspace"><span class="tab-number">03</span> Smooth spline</button>
+      <button class="tab" data-mode="projection" role="tab" aria-selected="false" aria-controls="workspace"><span class="tab-number">04</span> Closest point</button>
+    </nav>
+    <section id="workspace" class="workspace" role="tabpanel" aria-label="Active example">
+      <aside class="panel controls-panel">
+        <div class="panel-heading"><div><p class="eyebrow" id="example-kicker">01 / CURVATURE</p><h2 id="example-title">Euler spiral</h2></div><button id="reset" class="reset" aria-label="Reset current example">↺ Reset</button></div>
+        <p id="example-description" class="muted"></p>
+        <div id="controls"></div>
+        <div id="hint" class="hint"></div>
+      </aside>
+      <section class="panel plot-panel">
+        <div class="panel-heading plot-heading"><div><h2>Curve view</h2><p class="muted small" id="plot-subtitle">Arc-length geometry</p></div><div class="legend" id="legend"></div></div>
+        <div class="plot-wrap"><svg id="plot" viewBox="0 0 820 450" role="img" aria-label="Interactive curve plot"></svg><div id="message" role="status" aria-live="polite"></div></div>
+        <div id="metrics" class="metrics" aria-live="polite"></div>
+      </section>
+    </section>
+    <section class="panel curvature-panel">
+      <div class="panel-heading"><div><h2>Curvature along the path</h2><p class="muted small">How quickly the heading changes per unit of arc length.</p></div><span class="formula">κ(s) = κ₀ + κ′s · per clothoid</span></div>
+      <svg id="curvature" viewBox="0 0 1100 220" role="img" aria-label="Curvature plotted against arc length"></svg>
+    </section>
+    <section class="learn-grid">
+      <article class="panel explainer"><p class="eyebrow">UNDERSTAND THE SHAPE</p><h2 id="learn-title"></h2><p id="learn-body" class="muted"></p><a id="guide-link" target="_blank" rel="noopener">Read the mathematical guide ↗</a></article>
+      <article class="panel code-panel"><div class="panel-heading"><div><p class="eyebrow">THE RUST BEHIND IT</p><h2>Try it in code</h2></div><button class="reset" id="copy">Copy Rust</button></div><pre><code id="snippet"></code></pre></article>
+    </section>
+    <section class="credits"><h2>Credit where it belongs.</h2><p>This is an independent Rust port of <a href="https://github.com/ebertolazzi/Clothoids" target="_blank" rel="noopener">Clothoids</a>, the original C++ library and research by <strong>Enrico Bertolazzi and Marco Frego</strong>, with their contributors. If you use the algorithms in research, please cite the original papers — not this port.</p><div class="paper-links"><a href="https://doi.org/10.1002/mma.3114" target="_blank" rel="noopener">G¹ fitting ↗</a><a href="https://doi.org/10.1016/j.cam.2018.03.029" target="_blank" rel="noopener">G² Hermite interpolation ↗</a><a href="https://doi.org/10.1002/mma.4700" target="_blank" rel="noopener">Clothoid splines ↗</a><a href="https://doi.org/10.1137/18M1200439" target="_blank" rel="noopener">Point projection ↗</a></div></section>
+  </main>
+  <footer><span>Native Rust · No tracking · No backend</span><div><a href="./LICENSE">License</a> · <a href="./LICENSE-UPSTREAM">Original license</a> · <a href="https://github.com/AlexandreBinninger/clothoid-rust/blob/main/docs/assets/README.md">Artwork credits</a> · <a href="https://github.com/AlexandreBinninger/clothoid-rust/blob/main/docs/credits.md">Original research</a></div></footer>
+  <script type="module" src="./playground.js"></script>
+</body>
+</html>

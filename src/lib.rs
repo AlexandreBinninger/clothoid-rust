@@ -27,7 +27,7 @@
 //! # Please cite the original authors
 //!
 //! If you use this port, please give scientific credit to Bertolazzi and
-//! Frego and cite their relevant papers:
+//! Frego and cite their relevant papers. No citation of this Rust port is requested:
 //!
 //! - [G¹ fitting with clothoids (2015)](https://doi.org/10.1002/mma.3114).
 //! - [On the G² Hermite interpolation problem with clothoids (2018)](https://doi.org/10.1016/j.cam.2018.03.029).

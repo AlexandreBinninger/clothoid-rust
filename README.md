@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://alexandrebinninger.github.io/clothoid-rust/">Interactive playground</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="#examples">Examples</a> ·
@@ -37,6 +38,26 @@ port pursuing progressive mathematical and functional parity, rather than
 a C++ wrapper or an official distribution.
 
 [Original repository][upstream] · [Original documentation][upstream-docs] · [Full acknowledgements and papers](docs/credits.md)
+
+## Try it in your browser
+
+**[Open the interactive clothoid playground ↗](https://alexandrebinninger.github.io/clothoid-rust/)**
+
+No installation is needed. The same Rust library is compiled to
+WebAssembly and performs every geometric calculation in your browser.
+
+- **Euler spiral:** change initial curvature, curvature rate and length;
+  inspect the tangent, normal and parallel offset.
+- **Endpoint fitting:** drag the endpoints and change their tangent
+  directions to fit a G¹ clothoid.
+- **Smooth spline:** move waypoints and compare natural, clamped and
+  periodic G² boundary conditions.
+- **Closest point:** drag the query point and see the nearest location,
+  distance and signed lateral coordinate.
+
+Each example displays the curve, its curvature graph and equivalent
+Rust code. The [playground guide](docs/playground.md) explains what to
+look for and how to run it locally.
 
 ## What is a clothoid?
 
@@ -324,6 +345,7 @@ faster.
 
 | Guide | Contents |
 | --- | --- |
+| [Interactive playground](docs/playground.md) | Beginner-friendly browser examples and local build instructions |
 | [Numerical methods](docs/numerics.md) | Generalized Fresnel integrals, precision and performance |
 | [Hermite interpolation](docs/interpolation.md) | G¹ and G² formulations and solver details |
 | [Composite curves and splines](docs/splines.md) | Global indexing, natural/clamped/periodic splines |
@@ -396,7 +418,7 @@ under CC0; see the [artwork credits](docs/assets/README.md) and
 **If you use this port, please cite the papers by Enrico Bertolazzi,
 Marco Frego and their coauthors relevant to your work.** Their research
 is the foundation of this library, and citation should acknowledge their
-original contributions, not just the Rust port.
+original contributions. We do not ask you to cite this Rust port.
 
 The first three papers cover the core functionality implemented here:
 
@@ -405,7 +427,7 @@ The first three papers cover the core functionality implemented here:
 - Enrico Bertolazzi and Marco Frego, [On the G² Hermite interpolation problem with clothoids](https://doi.org/10.1016/j.cam.2018.03.029), 2018.
 - Enrico Bertolazzi and Marco Frego, [Interpolating clothoid splines with curvature continuity](https://doi.org/10.1002/mma.4700), 2018.
 
-Related original Clothoids research and future port milestones:
+Related original Clothoids research:
 
 - Enrico Bertolazzi and Marco Frego, [A Note on Robust Biarc Computation](https://doi.org/10.14733/cadaps.2019.822-835), 2019.
 - Marco Frego and Enrico Bertolazzi, [Point-Clothoid Distance and Projection Computation](https://doi.org/10.1137/18M1200439), 2019.

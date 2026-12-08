@@ -1,0 +1,18 @@
+[package]
+name = "clothoid-playground"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "BSD-2-Clause"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+clothoid-rust = { path = ".." }
+
+[profile.release]
+lto = "thin"
+panic = "abort"
+strip = "symbols"

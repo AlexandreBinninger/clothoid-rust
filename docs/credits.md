@@ -51,7 +51,7 @@ license is included separately to make that attribution visible.
 If you use this Rust port in academic research, technical publications,
 software, or projects derived from the original algorithms,
 **please give credit to the original authors and cite their relevant
-papers, not only this Rust repository.** The first three references are
+papers.** We do not request a citation for this Rust port. The first three references are
 especially relevant to the geometry and interpolation implemented here.
 The remaining references document the original library's broader
 capabilities and the research foundation of the port.

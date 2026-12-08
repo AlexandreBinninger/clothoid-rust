@@ -8,6 +8,7 @@ description = "Native Rust port of Enrico Bertolazzi and Marco Frego’s Clothoi
 repository = "https://github.com/AlexandreBinninger/clothoid-rust"
 documentation = "https://docs.rs/clothoid-rust"
 readme = "README.md"
+exclude = ["playground/**"]
 keywords = ["clothoid", "geometry", "euler-spiral", "interpolation"]
 categories = ["mathematics", "science"]
 

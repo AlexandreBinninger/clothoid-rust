@@ -19,6 +19,7 @@ research of **Enrico Bertolazzi and Marco Frego**.
   and both upstream list text formats.
 - High-precision Fresnel references, pinned C++ comparison corpora,
   scale-invariance and degenerate-case regressions, reproducible benchmarks.
+- Browser playground built from the same Rust crate via WebAssembly, with interactive examples and copyable Rust snippets.
 - Rust 1.88 minimum supported version; no unsafe code or third-party
   Rust dependencies.
 
