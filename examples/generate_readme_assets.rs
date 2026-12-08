@@ -2240,6 +2240,67 @@ fn quasi_g2_smoothing() -> String {
     finish(out)
 }
 
+fn adaptive_sampling() -> String {
+    let curve = Clothoid::new(Pose::default(), -0.25, 0.25, 6.).unwrap();
+    let points = sample(&curve, 400);
+    let uniform: Vec<_> = (0..=12).map(|i| 0.5 * i as f64).collect();
+    let adaptive = curve.adaptive_parameters(0.5, 0.25).unwrap();
+    let mut out = figure(
+        900,
+        340,
+        "Adaptive clothoid sampling",
+        "Uniform samples at fixed arc-length spacing versus adaptive parameters bounded by total turning angle and step length.",
+    );
+    text(
+        &mut out,
+        28.,
+        39.,
+        "Adaptive sampling follows curvature",
+        24.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    for (x, label, samples, color) in [
+        (28., "Uniform arc length", &uniform, ORANGE),
+        (475., "Distance + heading bounds", &adaptive, TEAL),
+    ] {
+        text(&mut out, x, 68., label, 17., color, r#"font-weight="600""#);
+        let map = Mapping::new(&points, x + 15., 85., 365., 190.);
+        stroke_path(&mut out, &points, |p| map.map(p), MUTED, 2., "");
+        let polygon: Vec<_> = samples
+            .iter()
+            .map(|&s| curve.position_at(s).unwrap())
+            .collect();
+        stroke_path(&mut out, &polygon, |p| map.map(p), color, 2.4, "");
+        for p in polygon {
+            dot(&mut out, map.map(p), 3.5, color, BG);
+        }
+        text(
+            &mut out,
+            x,
+            305.,
+            &format!("{} points", samples.len()),
+            15.,
+            INK,
+            "",
+        );
+        text(
+            &mut out,
+            x,
+            325.,
+            if x < 100. {
+                "Δs = 0.5"
+            } else {
+                "Δs ≤ 0.5, total turn ≤ 0.25 rad"
+            },
+            14.,
+            MUTED,
+            "",
+        );
+    }
+    finish(out)
+}
+
 fn main() -> std::io::Result<()> {
     fs::create_dir_all("docs/assets")?;
     fs::write("docs/assets/clothoid-logo.svg", logo())?;
@@ -2251,6 +2312,7 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/g2-fixed-lengths.svg", g2_fixed_lengths())?;
     fs::write("docs/assets/spline-curvature.svg", spline_curvature())?;
     fs::write("docs/assets/quasi-g2-smoothing.svg", quasi_g2_smoothing())?;
+    fs::write("docs/assets/adaptive-sampling.svg", adaptive_sampling())?;
     fs::write("docs/assets/spline-optimization.svg", spline_optimization())?;
     fs::write("docs/assets/biarc-optimization.svg", biarc_optimization())?;
     fs::write("docs/assets/biarc-periodic.svg", biarc_periodic())?;

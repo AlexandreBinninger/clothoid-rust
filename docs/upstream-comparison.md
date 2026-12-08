@@ -385,6 +385,33 @@ at nonorthogonal boundary minima, prescribed nonzero curvatures on a
 known spiral, collisions including overlaps, and the two-point
 endpoint-state construction.
 
+## Final method-level parity
+
+The 59 cases in `upstream_final_parity.csv` compare 46 fixed-end or
+fixed-start Dubins range-angle sets, eight ellipse-based three-point
+paths, and five curvature-profile lists including upstream
+`get_STK`/`get_XY` node data.
+
+- Range-angle sets agree modulo $2\pi$ to $2.03\times10^{-15}$ radians.
+- Seven ellipse lengths agree within $3.56\times10^{-15}$; the eighth
+  is a known unit circle, for which both solvers choose the middle
+  heading $0.73$ but upstream adds an extra full turn. Rust recovers
+  the original length $2.02$ rather than $2.02+2\pi$.
+- Curvature-profile lengths and node states agree within
+  $2.67\times10^{-15}$ across the compared values.
+
+The range and ellipse algorithms follow the upstream
+[Dubins.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/Dubins.cc)
+and [Dubins3p_ellipse.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/Dubins3p_ellipse.cc)
+equations. Rust isolates polynomial roots on bounded tangent and
+reciprocal half-angle charts, avoiding an external quartic solver.
+Additional tests check exact table round trips, endpoint records,
+append rollback and cache isolation, sampling bounds, and cusp cuts.
+
+```sh
+python3 scripts/upstream/generate_final_parity.py /tmp/clothoid-upstream-build/reference
+```
+
 ## Performance comparison
 
 After building the test adapter, run:

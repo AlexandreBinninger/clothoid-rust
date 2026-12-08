@@ -40,7 +40,9 @@ println!("{:?}: {}", path.solution_type(), path.length());
 The three stored arcs retain zero-length parts (for example, a straight
 line or a single circle). Sampled and composite geometry omit empty
 parts; a wholly zero-length path cannot be converted into a nonempty
-`CompositeCurve`. Length gradients with respect to endpoint angles
+`CompositeCurve`. `range_angles_begin` and `range_angles_end` expose the original
+family-boundary polynomial candidates, sorted and deduplicated in
+$[0,2\pi)$. Length gradients with respect to endpoint angles
 are available within the active family; at switches and tangencies
 they need not be defined. These paths are $G^1$, not necessarily
 $G^2$ continuous.
@@ -71,14 +73,20 @@ let middle = path.sample(path.middle_parameter()).unwrap();
 let composite = path.as_composite().unwrap();
 ```
 
-`fit_sampled` implements the upstream one-degree sampling method.
+`fit_sampled` implements the upstream one-degree sampling method;
+`fit_sampled_with_count` selects another uniform sample count.
 `fit` searches the same periodic domain, additionally including
 geometric tangent and feasibility boundaries of both legs, then
 refines sampled local minima. It evaluates the length without building
 curve objects until a heading has been selected. The result is a
 numerical optimum, not a certificate of global optimality for all
-data. The individual upstream ellipse and pattern-search variants
-are not separately exposed.
+data. `range_angles` returns the union of both legs' original range-angle
+candidates. `fit_ellipse` ports the upstream four-turning-center-pair
+geometric construction, evaluating each admissible quartic candidate
+with the native Dubins solver. It is an alternative heuristic and may
+return a longer path or fail on degenerate data. The individual
+pattern-search/trichotomy/bracketing strategy combinations are not
+separately exposed.
 
 ## PolyLine
 
@@ -117,6 +125,7 @@ $$
 
 Using these bounds and a half-turn limit per chord avoids aliasing
 multi-turn curves. Composite approximation preserves segment joins.
+`push_point` appends a nonduplicate vertex with a fresh spatial cache.
 The polyline exposes positions, tangent and zero segment curvature
 (with the left segment selected at internal corners), projections,
 bounds, intersections, trimming, reversal and rigid transformations.

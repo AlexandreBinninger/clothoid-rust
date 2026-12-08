@@ -228,6 +228,41 @@ impl Dubins {
         })
     }
 
+    /// Upstream range-angle equations for a fixed initial pose and free
+    /// final heading. Returns sorted, distinct candidate angles in [0, 2π).
+    pub fn range_angles_end(
+        start: Pose,
+        end: crate::Point,
+        max_curvature: f64,
+    ) -> Result<Vec<f64>, Error> {
+        Frame::new(
+            start,
+            Pose {
+                position: end,
+                heading: 0.,
+            },
+            max_curvature,
+        )?;
+        crate::dubins_angles::range_angles_end(start, end, max_curvature)
+    }
+
+    /// Range-angle equations for a free initial heading and fixed final pose.
+    pub fn range_angles_begin(
+        start: crate::Point,
+        end: Pose,
+        max_curvature: f64,
+    ) -> Result<Vec<f64>, Error> {
+        Frame::new(
+            Pose {
+                position: start,
+                heading: 0.,
+            },
+            end,
+            max_curvature,
+        )?;
+        crate::dubins_angles::range_angles_begin(start, end, max_curvature)
+    }
+
     pub fn solution_type(&self) -> DubinsType {
         self.kind
     }
@@ -311,7 +346,7 @@ impl Dubins3p {
         end: Pose,
         max_curvature: f64,
     ) -> Result<Self, Error> {
-        Self::search(start, middle, end, max_curvature, true)
+        Self::search(start, middle, end, max_curvature, 360, true)
     }
 
     /// The upstream one-degree sampling method, without refinement.
@@ -321,7 +356,80 @@ impl Dubins3p {
         end: Pose,
         max_curvature: f64,
     ) -> Result<Self, Error> {
-        Self::search(start, middle, end, max_curvature, false)
+        Self::fit_sampled_with_count(start, middle, end, max_curvature, 360)
+    }
+
+    /// Uniform periodic search using a user-specified number of headings.
+    pub fn fit_sampled_with_count(
+        start: Pose,
+        middle: crate::Point,
+        end: Pose,
+        max_curvature: f64,
+        count: usize,
+    ) -> Result<Self, Error> {
+        if count == 0 || count > crate::query::MAX_QUERY_NODES {
+            return Err(Error::InvalidSampleCount);
+        }
+        Self::search(start, middle, end, max_curvature, count, false)
+    }
+
+    /// Sorted union of the range-angle candidates for the two legs.
+    pub fn range_angles(
+        start: Pose,
+        middle: crate::Point,
+        end: Pose,
+        max_curvature: f64,
+    ) -> Result<Vec<f64>, Error> {
+        let mut angles = Dubins::range_angles_end(start, middle, max_curvature)?;
+        angles.extend(Dubins::range_angles_begin(middle, end, max_curvature)?);
+        crate::dubins_angles::normalize(&mut angles);
+        Ok(angles)
+    }
+
+    /// Upstream ellipse-based geometric candidate search. This alternative
+    /// does not certify a global optimum and may have no feasible candidates.
+    pub fn fit_ellipse(
+        start: Pose,
+        middle: crate::Point,
+        end: Pose,
+        max_curvature: f64,
+    ) -> Result<Self, Error> {
+        validate(start, end, max_curvature)?;
+        if !middle.is_finite() {
+            return Err(Error::NonFiniteInput);
+        }
+        let headings = crate::dubins_angles::ellipse_headings(start, middle, end, max_curvature)?;
+        let mut best: Option<Self> = None;
+        for heading in headings {
+            let target = Pose {
+                position: middle,
+                heading,
+            };
+            if let (Ok(a), Ok(b)) = (
+                Dubins::fit(start, target, max_curvature),
+                Dubins::fit(target, end, max_curvature),
+            ) {
+                let c = Self::from_legs(a, b)?;
+                if best.is_none_or(|x| c.length() < x.length()) {
+                    best = Some(c);
+                }
+            }
+        }
+        best.ok_or(Error::NoConvergence)
+    }
+
+    fn from_legs(first: Dubins, second: Dubins) -> Result<Self, Error> {
+        let total = first.length() + second.length();
+        if !total.is_finite()
+            || (first.length() > 0.
+                && second.length() > 0.
+                && total <= first.length().max(second.length()))
+        {
+            return Err(Error::NumericalRange);
+        }
+        Ok(Self {
+            legs: [first, second],
+        })
     }
 
     fn search(
@@ -329,6 +437,7 @@ impl Dubins3p {
         middle: crate::Point,
         end: Pose,
         k: f64,
+        sample_count: usize,
         refine: bool,
     ) -> Result<Self, Error> {
         validate(start, end, k)?;
@@ -358,7 +467,9 @@ impl Dubins3p {
             };
             x.solve().length() + y.solve().length()
         };
-        let mut angles: Vec<_> = (0..360).map(|i| TAU * i as f64 / 360.).collect();
+        let mut angles: Vec<_> = (0..sample_count)
+            .map(|i| TAU * i as f64 / sample_count as f64)
+            .collect();
         if refine {
             // Include all tangency/feasibility angles for either leg.
             // Reverse the second leg to express it with a fixed start.
@@ -410,17 +521,7 @@ impl Dubins3p {
         };
         let first = Dubins::fit(start, middle, k)?;
         let second = Dubins::fit(middle, end, k)?;
-        let total = first.length() + second.length();
-        if !total.is_finite()
-            || (first.length() > 0.
-                && second.length() > 0.
-                && total <= first.length().max(second.length()))
-        {
-            return Err(Error::NumericalRange);
-        }
-        Ok(Self {
-            legs: [first, second],
-        })
+        Self::from_legs(first, second)
     }
 
     pub fn legs(&self) -> &[Dubins; 2] {

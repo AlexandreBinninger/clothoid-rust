@@ -114,9 +114,9 @@ fn main() -> Result<(), clothoid::Error> {
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
 | **Hermite fitting** | $G^1$ single-clothoid and forward fitting; line, circle and three-point biarc constructors; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
 | **Splines** | Multi-point $G^1$ clothoid lists; $G^2$ natural, clamped, prescribed-curvature, periodic and variational P4–P9 splines; prescribed endpoint and waypoint states; quasi-G² smoothing; local and open/periodic variational P1–P3 $G^1$ biarc splines |
-| **Bounded-curvature paths** | Two-point Dubins (six families) and free-heading three-point Dubins |
-| **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
-| **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes, regular and cusp-aware ISO offsets, tolerance-based polyline approximation |
+| **Bounded-curvature paths** | Two-point Dubins (six families), range angles and sampled/refined/ellipse three-point Dubins |
+| **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, curvature profiles, append, node data, text tables, reversal and cached AABB indexing |
+| **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes, regular and cusp-aware ISO offsets, adaptive sampling and tolerance-based polyline approximation |
 | **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular or singular ISO offsets, with AABB acceleration; restricted-range, normal coordinates, closed-domain queries and boolean collision |
 
 The port is **under active development**. G² fitting, projection, intersection
@@ -295,6 +295,7 @@ optional; everyday Rust tests run offline without C++.
 | P1/P2 upstream spline comparisons | 12 |
 | P4–P9 variational spline comparisons | 36 |
 | Endpoint states, smoothing and restricted-list queries | 22 |
+| Range angles, ellipse Dubins and curvature-profile node data | 59 |
 | Geometry, biarcs and intersection comparisons | 165 |
 | Optimized biarc fixed-heading geometry comparisons | 30 |
 | Regular offset projection and intersection comparisons | 48 |

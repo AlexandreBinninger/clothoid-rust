@@ -8,7 +8,7 @@ algorithms are the scientific foundation of the port.
 
 ## Using the index
 
-Each immutable `CompositeCurve` has an AABB (axis-aligned bounding box)
+Each validated `CompositeCurve` has an AABB (axis-aligned bounding box)
 hierarchy over its component clothoids. It is constructed lazily on
 the first request for bounds, projection, intersections or explicit
 spatial indexing, and reused thereafter.
@@ -94,7 +94,7 @@ rounding allowances.
 
 The composite curve caches its index in a thread-safe lazy initializer.
 Construction of a spline alone does not compute its spatial hierarchy.
-Clones of a composite share the same immutable cache. Geometric
+Clones of a composite share the same immutable cache. A successful append detaches the cache from existing clones. Geometric
 equality is independent of the cache state. Transforming, reversing
 or trimming creates a new composite, so it cannot reuse stale bounds.
 

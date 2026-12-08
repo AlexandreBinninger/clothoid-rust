@@ -22,11 +22,11 @@ contains nine families. Each now has a Rust representation.
 | CircleArc | `Clothoid::circle_arc` | Exact arc evaluation, queries, G¹ initial-pose and ordered three-point fitting | Core constructors covered |
 | ClothoidCurve | `Clothoid` | Fresnel evaluation, G¹/forward fit, first/second fit sensitivities, geometric queries | Core fitting covered |
 | Biarc | `Biarc` | Balanced endpoint-pose and three-point fits | Core constructors covered |
-| BiarcList | `BiarcSpline`, `CompositeCurve` | Explicit/estimated headings; paper P1–P3 open and periodic fits | Incremental list-building; shared range queries available |
-| ClothoidList | `CompositeCurve`, `ClothoidSpline` | G¹/G² representation, waypoint and endpoint-state fits, variational splines, quasi-G² smoothing | Incremental list-building and convenience data access |
-| Dubins | `Dubins` | Six-family length minimization and heading gradient | Public range-angle inspection |
-| Dubins3p | `Dubins3p` | One-degree sampling and refined free-heading optimization | Separate upstream pattern/bracketing/trichotomy and ellipse modes |
-| PolyLine | `PolyLine` | Construction, approximation, transformations, projection and intersection | Incremental append API and direct convenience conversions |
+| BiarcList | `BiarcSpline`, `CompositeCurve` | Explicit/estimated headings; paper P1–P3 open and periodic fits | Shared append and range-query operations |
+| ClothoidList | `CompositeCurve`, `ClothoidSpline` | G¹/G² representation, waypoint and endpoint-state fits, variational splines, quasi-G² smoothing | Core construction and data access covered |
+| Dubins | `Dubins` | Six-family length minimization and heading gradient | Range-angle inspection implemented |
+| Dubins3p | `Dubins3p` | Configurable sampling, refined free-heading optimization, range angles and ellipse candidates | Individual pattern/bracketing/trichotomy variants not separately exposed |
+| PolyLine | `PolyLine` | Construction, approximation, transformations, projection and intersection | Append and shared conversions available |
 
 The [reference comparison report](upstream-comparison.md) records
 frozen numerical corpora for each implemented solver. Representing
@@ -48,14 +48,15 @@ all nine families does **not** mean every construction is implemented.
 | Bounding box, tangent triangles, AABB search | Implemented; triangle geometry is currently internal rather than an independent public type |
 | Closest point, projection, distance, intersection | Implemented with global arc-length parameters, restricted segment/arc-length projection, normal-coordinate queries and collision predicates |
 | Overlap | Non-isolated overlap is reported explicitly; boolean collision includes overlap |
-| Node data (STK/XY), adaptive sampling and table export/save/load | Existing segment/waypoint access, examples and polyline approximation cover the fundamentals; upstream-specific convenience and file formats are not yet exposed |
+| Node data (STK/XY), adaptive sampling and table export/save/load | Node access, curvature-profile integration, adaptive base/ISO sampling, both upstream text formats, validated appends |
 
 The audit distinguishes implemented mathematical behavior from
 direct API compatibility. For example, the Rust offset query returns
 the offset's own arc length rather than the original C++ base
 parameter, with explicit conversion between both. The Rust project
-uses immutable curve values and shared geometry for mixed-family
-queries instead of a C++ virtual base-class hierarchy.
+uses validated curve values, explicit mutable appends, and shared
+geometry for mixed-family queries instead of a C++ virtual base-class
+hierarchy.
 
 ## Recommended remaining work before release
 
@@ -67,13 +68,33 @@ queries instead of a C++ virtual base-class hierarchy.
 3. **List and query completion — completed:** prescribed endpoint-state
    and curvature spline construction, range-restricted projection,
    collision predicates, closed-domain behavior and quasi-G² smoothing.
-4. **Method-level and format audit:** decide whether to expose every
-   Dubins3p method and upstream persistence format; do not promise
-   functions declared but unsupported at the pinned revision.
+4. **Method-level and format audit — completed:** range-angle
+   inspection, ellipse candidates, curvature profiles, nodes, append
+   operations, adaptive sampling and upstream text formats. See the
+   deliberate scope decisions below.
 5. **Release hardening:** broaden extreme-scale/reference corpora,
    benchmark representative workloads, confirm the pinned MSRV and
    stable builds across platforms, and review crate packaging,
    licensing and citations.
+
+## Deliberate scope for the initial native Rust release
+
+The functional inventory is now complete for the planned core port,
+not a line-for-line reimplementation of the C++ interface. The
+remaining differences are explicitly recorded:
+
+| Upstream surface | Rust release decision |
+| --- | --- |
+| Dubins3p pattern search, trichotomy and bracketing combinations | The default refined periodic search solves the same free-heading problem; configurable sampling and the separate ellipse construction are exposed. Individual optimization-strategy switches and evaluation counters are not reproduced. |
+| ClothoidList raw-array building and Ruby export | Use the checked curvature-profile constructor or exact six-column table. The upstream raw builder does not divide the curvature difference by interval length; it is not reproduced as-is. |
+| Triangle2D and mutable AABB internals | Tangent triangles remain internal to the tested query algorithms; the immutable AABB hierarchy and bounding boxes have public APIs. |
+| Family-specific conversions, append overloads and status codes | Use the shared positive-length composite representation and checked append, `Result` or `Option`, avoiding duplicate virtual dispatch overloads. |
+| C++ compatibility aliases, pointer-array access, language bindings and optimizer/debug settings | Not part of the dependency-free native Rust crate's initial scope. |
+
+Both upstream list persistence formats are supported; the
+six-column table is the preferred lossless representation. Endpoint
+records are refit and may reject winding arcs. Range-angle roots are
+returned sorted and deduplicated, unlike the raw upstream arrays.
 
 The original library is the reference for identifying gaps.
 Additional optimizations, wrappers and integration features can be

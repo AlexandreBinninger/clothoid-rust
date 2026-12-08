@@ -517,6 +517,29 @@ Composite base and offset curves can stop the AABB traversal after
 the first confirmed intersecting or overlapping segment pair.
 Numerical limits remain errors rather than silently returning false.
 
+## Adaptive sampling
+
+![Uniform and adaptive sample points on the same clothoid](assets/adaptive-sampling.svg)
+
+The upstream optimized sampler varies its arc-length step with
+curvature. The Rust `adaptive_parameters(max_step, max_angle)` API
+conservatively bounds both step length and total heading variation.
+For ISO offsets, `offset_adaptive_parameters(distance, max_step, max_angle)`
+returns the base arc-length coordinates. If $d$ is the signed offset,
+a parameter interval of length $h$ satisfies
+
+$$
+\ell_{\mathrm{offset}}\le h\max_{s\in[a,b]}|1-d\kappa(s)|,
+\qquad
+\Delta\theta_{\mathrm{total}}\le h\max_{s\in[a,b]}|\kappa(s)|.
+$$
+
+Both maxima occur at an endpoint because curvature is linear.
+Bisection enforces both bounds, with explicit cuts at inflections
+and offset cusps. Composite sampling retains segment joins; a
+disconnected offset corner is not connected by an arbitrary chord.
+The output is bounded in size and includes the original endpoints.
+
 ## Validation and citations
 
 The test suite includes analytical line/circle cases, inflections,

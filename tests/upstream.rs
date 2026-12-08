@@ -1518,3 +1518,117 @@ fn upstream_list_completion_comparison() {
         "List completion: {count} cases, one C++ out-of-range projection, four unassigned indices, three stale cumulative lengths; matching cases max error {worst:e}"
     );
 }
+
+#[test]
+fn upstream_final_parity_comparison() {
+    use clothoid::{CompositeCurve, Dubins, Dubins3p, Point};
+    let (mut range, mut ellipse, mut profiles, mut extra_loop) = (0, 0, 0, 0);
+    let (mut max_angle, mut max_ellipse, mut max_profile) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for row in include_str!("data/upstream_final_parity.csv")
+        .lines()
+        .skip(1)
+    {
+        let f: Vec<_> = row.split(',').collect();
+        let a: Vec<f64> = f[1].split(';').map(|x| x.parse().unwrap()).collect();
+        assert_eq!(f[2], "ok");
+        let r: Vec<f64> = f[3].split(';').map(|x| x.parse().unwrap()).collect();
+        match f[0] {
+            "a" => {
+                let begin = Point::new(a[1], a[2]);
+                let end = Point::new(a[3], a[4]);
+                let angles = if a[0] == 0. {
+                    Dubins::range_angles_end(
+                        Pose {
+                            position: begin,
+                            heading: a[5],
+                        },
+                        end,
+                        a[6],
+                    )
+                } else {
+                    Dubins::range_angles_begin(
+                        begin,
+                        Pose {
+                            position: end,
+                            heading: a[5],
+                        },
+                        a[6],
+                    )
+                }
+                .unwrap();
+                let cpp = &r[1..];
+                assert_eq!(angles.len(), cpp.len(), "{row}: {angles:?}");
+                for &theta in cpp {
+                    let err = angles
+                        .iter()
+                        .map(|&angle| heading_error(angle, theta))
+                        .fold(f64::INFINITY, f64::min);
+                    assert!(err < 1e-8, "{row}: {angles:?}, err {err:e}");
+                    max_angle = max_angle.max(err);
+                }
+                range += 1;
+            }
+            "V" => {
+                let start = Pose::new(a[1], a[2], a[3]);
+                let middle = Point::new(a[4], a[5]);
+                let end = Pose::new(a[6], a[7], a[8]);
+                let path = Dubins3p::fit_ellipse(start, middle, end, a[9]).unwrap();
+                let diff = path.length() - r[2];
+                assert!(heading_error(path.middle_heading(), r[3]) < 1e-8);
+                // The circular case has a known exact solution. The pinned
+                // upstream ellipse solver chooses the same middle heading
+                // but adds one full turn due to its branch convention.
+                if diff.abs() > 1e-8 {
+                    extra_loop += 1;
+                    assert!((diff + std::f64::consts::TAU).abs() < 1e-10);
+                    assert!((path.length() - 2.02).abs() < 1e-10);
+                } else {
+                    max_ellipse = max_ellipse.max(diff.abs());
+                }
+                let mid = path.sample(path.middle_parameter()).unwrap().pose;
+                let last = path.sample(path.length()).unwrap().pose;
+                assert!((mid.position.x - middle.x).hypot(mid.position.y - middle.y) < 1e-10);
+                assert!(
+                    (last.position.x - end.position.x).hypot(last.position.y - end.position.y)
+                        < 1e-10
+                );
+                ellipse += 1;
+            }
+            "p" => {
+                let s: Vec<_> = a[4..].iter().step_by(2).copied().collect();
+                let k: Vec<_> = a[5..].iter().step_by(2).copied().collect();
+                let curve =
+                    CompositeCurve::from_curvature_profile(Pose::new(a[1], a[2], a[3]), &s, &k)
+                        .unwrap();
+                let mut err = (curve.length() - r[0]).abs();
+                for ((s, state), reference) in curve
+                    .nodes()
+                    .unwrap()
+                    .iter()
+                    .zip(r[1..].as_chunks::<5>().0.iter())
+                {
+                    for (actual, expected) in [
+                        *s,
+                        state.pose.position.x,
+                        state.pose.position.y,
+                        state.pose.heading,
+                        state.curvature,
+                    ]
+                    .into_iter()
+                    .zip(reference)
+                    {
+                        err = err.max((actual - expected).abs());
+                    }
+                }
+                assert!(err < 1e-10, "{row}: {err:e}");
+                max_profile = max_profile.max(err);
+                profiles += 1;
+            }
+            _ => panic!("unknown case"),
+        }
+    }
+    assert_eq!((range, ellipse, profiles, extra_loop), (46, 8, 5, 1));
+    println!(
+        "Final parity: {range} angle sets, {ellipse} ellipse paths, {profiles} profiles; one additional C++ circle loop; matching maximum errors angles {max_angle:e}, ellipse length {max_ellipse:e}, profiles {max_profile:e}"
+    );
+}

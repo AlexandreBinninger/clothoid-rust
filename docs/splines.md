@@ -10,7 +10,7 @@ Rust data structures without external numerical dependencies.
 
 ## Composite curves
 
-`CompositeCurve` stores an immutable list of positive-length clothoid
+`CompositeCurve` stores a validated list of positive-length clothoid
 segments, validates their joins, and indexes the segments with cumulative
 arc lengths. Straight lines and circular arcs are special cases of a
 clothoid, so they participate in the same list.
@@ -41,6 +41,56 @@ G² Hermite path can be converted with `CompositeCurve::from_g2`.
 
 The shared `ArcLengthCurve` trait provides generic evaluation for
 `Clothoid`, `G2Curve`, `CompositeCurve`, and `ClothoidSpline`.
+
+## Curvature profiles and incremental lists
+
+The upstream list builder can also integrate a piecewise-linear
+curvature law rather than fit spatial waypoints. Given ordered
+arc-length knots $s_i$ with signed curvatures $\kappa_i$, the
+interval parameters are
+
+$$
+L_i=s_{i+1}-s_i,\qquad \kappa'_i=\frac{\kappa_{i+1}-\kappa_i}{L_i}.
+$$
+
+The first pose initializes integration; each segment starts at the
+actual preceding endpoint. The abscissae are rebased to zero.
+
+```rust
+use clothoid::{CompositeCurve, Pose};
+
+let mut list = CompositeCurve::from_curvature_profile(
+    Pose::default(),
+    &[0., 1., 3., 4.],
+    &[0., 0.2, -0.1, 0.],
+).unwrap();
+
+list.push_clothoid(0., 0., 2.).unwrap();
+let nodes = list.nodes().unwrap();
+```
+
+`nodes` returns global arc lengths with positions, headings and
+curvatures (upstream STK/XY), taking the following segment's state at
+an interior join. Ordinary `sample` instead takes the preceding state
+at an exact join. This distinction matters for G⁰/G¹ lists.
+
+`push_segment`, `push_clothoid` and `push_g1` validate the current
+continuity requirement before changing the list. The next geometric
+query builds a fresh AABB hierarchy, while existing clones retain
+their old geometry and cached index.
+
+### Text interoperability
+
+`export_table` writes the upstream six-column tab-separated format
+(`x y theta0 kappa0 dkappa L`); `from_table` reads it and validates
+continuity. Decimal values round-trip the stored f64 parameters.
+The upstream `save`/load endpoint record format (two rows of
+`x y theta kappa` per arc, separated by comments) is supported by
+`save_endpoints` and `from_endpoint_table`. The latter refits G¹
+arcs and checks endpoint curvatures as in upstream; it may reject
+multi-turn or coincident-endpoint arcs. Prefer the six-column table
+for exact persistence. Both APIs work on strings, so callers can
+choose their own storage or I/O.
 
 ## Interpolating many points
 
@@ -150,7 +200,7 @@ let smoothed = list.smooth_quasi_g2(100, 1e-9).unwrap();
 assert!(smoothed.converged);
 ```
 
-A finite sweep budget can leave a nonzero residual. The returned immutable
+A finite sweep budget can leave a nonzero residual. The returned
 list is validated as G¹ regardless of convergence, and its accumulated
 arc lengths are rebuilt from the refitted segments.
 

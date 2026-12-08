@@ -84,6 +84,15 @@ impl PolyLine {
         Self::from_points(&points)
     }
 
+    /// Append a vertex, rejecting a duplicate or unrepresentable edge.
+    pub fn push_point(&mut self, point: Point) -> Result<(), Error> {
+        let line =
+            Clothoid::segment_between(*self.vertices.last().ok_or(Error::EmptyCurve)?, point)?;
+        self.curve.push_segment(line)?;
+        self.vertices.push(point);
+        Ok(())
+    }
+
     pub fn vertices(&self) -> &[Point] {
         &self.vertices
     }

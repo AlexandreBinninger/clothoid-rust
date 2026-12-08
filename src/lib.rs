@@ -42,8 +42,10 @@ mod bounding_triangle;
 mod composite;
 mod constructors;
 mod curve;
+mod curve_table;
 mod differential;
 mod dubins;
+mod dubins_angles;
 mod fit;
 mod forward;
 pub mod fresnel;
@@ -58,6 +60,7 @@ mod projection;
 mod projection_windows;
 mod query;
 mod range_query;
+mod sampling;
 mod spline;
 
 pub use aabb::AabbTree;
@@ -89,6 +92,12 @@ pub enum Error {
     NegativeLength,
     /// An arc-length parameter was outside the curve's domain.
     ParameterOutOfRange,
+    /// An arc-length/curvature profile needs equal-sized arrays and increasing knots.
+    InvalidProfile,
+    /// Sample count must be positive and within the bounded search budget.
+    InvalidSampleCount,
+    /// Invalid clothoid table syntax or endpoint-record structure.
+    InvalidCurveTable,
     /// The endpoints of a fitting problem coincide.
     CoincidentEndpoints,
     /// An intermediate result exceeds the supported numerical range.
@@ -135,6 +144,13 @@ impl std::fmt::Display for Error {
             Self::NonFiniteInput => "all inputs must be finite",
             Self::NegativeLength => "curve length must be nonnegative",
             Self::ParameterOutOfRange => "arc length must lie in [0, length]",
+            Self::InvalidProfile => {
+                "curvature profile needs equal-sized arrays and increasing knots"
+            }
+            Self::InvalidSampleCount => {
+                "sample count must be positive and within the search budget"
+            }
+            Self::InvalidCurveTable => "invalid clothoid table",
             Self::CoincidentEndpoints => "fitting requires distinct endpoints",
             Self::NumericalRange => "calculation exceeds the supported numerical range",
             Self::NoConvergence => "fitting did not converge to a valid solution",

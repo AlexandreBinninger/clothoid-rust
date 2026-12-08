@@ -417,6 +417,7 @@ int main(int argc, char** argv) {
         curve.set_tolerance(1e-8);
         curve.set_max_evaluation(10000);
         const auto mode=method==0 ? G2lib::Dubins3pBuildType::SAMPLE_ONE_DEGREE
+                      : method==2 ? G2lib::Dubins3pBuildType::ELLIPSE
                                   : G2lib::Dubins3pBuildType::PATTERN_TRICHOTOMY;
         if (!curve.build(x0,y0,th0,xm,ym,x1,y1,th1,k,mode)) {
           std::cout << "RESULT," << id << ",error\n";
@@ -425,6 +426,33 @@ int main(int argc, char** argv) {
         out << ',' << curve.icode0() << ',' << curve.icode1() << ',' << curve.length()
             << ',' << curve.theta3_begin()
             << ',' << curve.length0()+curve.length1()+curve.length2();
+      } else if (type == 'a') {
+        int mode;
+        double x0,y0,x1,y1,th,k;
+        if (!(in >> mode >> x0 >> y0 >> x1 >> y1 >> th >> k)) return 2;
+        G2lib::Dubins curve("range_reference");
+        double angles[32];
+        int count= mode==0 ? curve.get_range_angles_end(x0,y0,th,x1,y1,k,angles)
+                           : curve.get_range_angles_begin(x0,y0,x1,y1,th,k,angles);
+        out << ',' << count;
+        for (int i=0;i<count;++i) out << ',' << angles[i];
+      } else if (type == 'p') {
+        int n;
+        double x,y,th;
+        if (!(in >> n >> x >> y >> th) || n<2) return 2;
+        std::vector<double> s(n), k(n);
+        for (int i=0;i<n;++i) if (!(in >> s[i] >> k[i])) return 2;
+        G2lib::ClothoidList curve("profile_reference");
+        if (!curve.build(x,y,th,n,s.data(),k.data())) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        std::vector<double> ns(n), nt(n), nk(n), nx(n), ny(n);
+        curve.get_STK(ns.data(),nt.data(),nk.data());
+        curve.get_XY(nx.data(),ny.data());
+        out << ',' << curve.length();
+        for (int i=0;i<n;++i)
+          out << ',' << ns[i] << ',' << nx[i] << ',' << ny[i] << ',' << nt[i] << ',' << nk[i];
       } else if (type == 'W') {
         int n;
         double qx,qy,s;

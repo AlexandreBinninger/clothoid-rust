@@ -15,7 +15,7 @@ pub enum Continuity {
     G2,
 }
 
-/// An immutable, validated sequence of positive-length clothoid segments.
+/// A validated sequence of positive-length clothoid segments.
 ///
 /// Segment selection by global arc length is O(log n). At an exact
 /// interior join, sampling returns the end of the preceding segment.
@@ -80,6 +80,89 @@ impl CompositeCurve {
             continuity,
             spatial: Arc::new(OnceLock::new()),
         })
+    }
+
+    /// Append a positive-length segment, retaining the list's continuity
+    /// requirement. On failure the list and its cached index are unchanged.
+    /// Successful appends detach the spatial cache from existing clones.
+    pub fn push_segment(&mut self, segment: Clothoid) -> Result<(), Error> {
+        let index = self.segments.len();
+        if segment.length() == 0. {
+            return Err(Error::ZeroLengthSegment { index });
+        }
+        if !join_matches(&self.segments[index - 1], &segment, self.continuity)? {
+            return Err(Error::DiscontinuousJoin { index });
+        }
+        let end = self.length() + segment.length();
+        if !end.is_finite() || end <= self.length() {
+            return Err(Error::NumericalRange);
+        }
+        segment.end()?;
+        self.segments.push(segment);
+        self.ends.push(end);
+        self.spatial = Arc::new(OnceLock::new());
+        Ok(())
+    }
+
+    /// Continue from the current endpoint pose with the supplied curvature law.
+    pub fn push_clothoid(&mut self, curvature: f64, rate: f64, length: f64) -> Result<(), Error> {
+        self.push_segment(Clothoid::new(self.end()?.pose, curvature, rate, length)?)
+    }
+
+    /// Append a single G¹ fit from the current endpoint pose to the target.
+    /// A list requiring G² continuity rejects a curvature jump.
+    pub fn push_g1(&mut self, target: crate::Pose) -> Result<(), Error> {
+        self.push_segment(Clothoid::fit_g1(self.end()?.pose, target)?)
+    }
+
+    /// Build a G² clothoid list by integrating a piecewise-linear curvature
+    /// profile. The node abscissae must be strictly increasing; the first is
+    /// rebased to zero in the resulting curve.
+    pub fn from_curvature_profile(
+        start: crate::Pose,
+        abscissae: &[f64],
+        curvatures: &[f64],
+    ) -> Result<Self, Error> {
+        if abscissae.len() != curvatures.len() || abscissae.len() < 2 {
+            return Err(Error::InvalidProfile);
+        }
+        if !start.is_finite() || abscissae.iter().chain(curvatures).any(|x| !x.is_finite()) {
+            return Err(Error::NonFiniteInput);
+        }
+        let mut pose = start;
+        let mut segments = Vec::with_capacity(abscissae.len() - 1);
+        for (s, k) in abscissae.windows(2).zip(curvatures.windows(2)) {
+            let length = s[1] - s[0];
+            if length <= 0. {
+                return Err(Error::InvalidProfile);
+            }
+            let rate = (k[1] - k[0]) / length;
+            if !length.is_finite() || !rate.is_finite() {
+                return Err(Error::NumericalRange);
+            }
+            let c = Clothoid::new(pose, k[0], rate, length)?;
+            pose = c.end()?.pose;
+            segments.push(c);
+        }
+        Self::new(segments, Continuity::G2)
+    }
+
+    /// Segment-start states and the last endpoint with their global arc lengths,
+    /// corresponding to upstream get_STK/get_XY. At interior G⁰/G¹ joins
+    /// this deliberately uses the following segment's state, not sample(s).
+    pub fn nodes(&self) -> Result<Vec<(f64, CurveSample)>, Error> {
+        let mut nodes = Vec::with_capacity(self.segments.len() + 1);
+        for (i, c) in self.segments.iter().enumerate() {
+            nodes.push((
+                self.global_parameter(i, 0.),
+                CurveSample {
+                    pose: c.start(),
+                    curvature: c.initial_curvature(),
+                },
+            ));
+        }
+        nodes.push((self.length(), self.end()?));
+        Ok(nodes)
     }
 
     /// Lazily build the segment AABB hierarchy on first use and reuse it

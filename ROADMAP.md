@@ -72,7 +72,8 @@ fixtures should be optional and testing-only.
 - [x] Inventory all nine upstream curve types and common operations in the [parity audit](docs/upstream-parity.md).
 - [x] Expose analytic position, heading, tangent, normal and ISO derivatives, curvature and heading diagnostics, and second-order G¹ fit sensitivities.
 - [x] Prescribed endpoint-state and curvature boundary interpolation, quasi-G² smoothing, restricted range queries and explicit closed-domain behavior.
-- [ ] Review remaining convenience methods and persistence formats identified in the audit.
+- [x] Complete practical method-level parity: range-angle and ellipse Dubins, curvature-profile construction, append, node extraction, adaptive sampling and both upstream text formats.
+- [x] Document deliberately unreplicated C++-specific interfaces and alternate method switches in the parity audit.
 - [x] Implement the published open variational biarc-spline P1–P3 objectives.
 - [x] Extend variational biarcs to periodic tangent constraints.
 - [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.

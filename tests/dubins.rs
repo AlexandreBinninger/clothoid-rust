@@ -180,3 +180,79 @@ fn three_point_refinement_and_geometry() {
         close(composite.project(point).unwrap().distance, 0., 1e-8);
     }
 }
+
+#[test]
+fn public_range_angles_and_sample_count() {
+    use clothoid::{Dubins3p, Point};
+    let start = Pose::new(0., 0., 0.4);
+    let middle = Point::new(1., 1.);
+    let end = Pose::new(3., 0.5, -0.7);
+    let a = Dubins::range_angles_end(start, middle, 1.).unwrap();
+    let b = Dubins::range_angles_begin(middle, end, 1.).unwrap();
+    let both = Dubins3p::range_angles(start, middle, end, 1.).unwrap();
+    assert!(!both.is_empty());
+    assert!(both.windows(2).all(|p| p[1] > p[0]));
+    assert!(
+        a.iter()
+            .chain(&b)
+            .all(|angle| both.iter().any(|x| (angle - x).abs() < 1e-10))
+    );
+    let coarse = Dubins3p::fit_sampled_with_count(start, middle, end, 1., 36).unwrap();
+    let fine = Dubins3p::fit_sampled_with_count(start, middle, end, 1., 360).unwrap();
+    assert_eq!(fine, Dubins3p::fit_sampled(start, middle, end, 1.).unwrap());
+    assert!(fine.length() <= coarse.length() + 1e-12);
+    assert_eq!(
+        Dubins3p::fit_sampled_with_count(start, middle, end, 1., 0),
+        Err(Error::InvalidSampleCount)
+    );
+    let p = Dubins3p::fit_ellipse(start, middle, end, 1.).unwrap();
+    verify(
+        &p.legs()[0],
+        start,
+        Pose {
+            position: middle,
+            heading: p.middle_heading(),
+        },
+        1.,
+    );
+    verify(
+        &p.legs()[1],
+        Pose {
+            position: middle,
+            heading: p.middle_heading(),
+        },
+        end,
+        1.,
+    );
+}
+
+#[test]
+fn ellipse_and_ranges_are_scale_invariant() {
+    use clothoid::{Dubins3p, Point};
+    let start = Pose::new(0.1, -0.2, 0.4);
+    let middle = Point::new(1., 1.);
+    let end = Pose::new(3., 0.5, -0.7);
+    let reference = Dubins3p::fit_ellipse(start, middle, end, 1.).unwrap();
+    let angles = Dubins3p::range_angles(start, middle, end, 1.).unwrap();
+    for scale in [1e-80, 1e80] {
+        let point = |p: Point| Point::new(p.x * scale, p.y * scale);
+        let pose = |p: Pose| Pose {
+            position: point(p.position),
+            heading: p.heading,
+        };
+        let candidate =
+            Dubins3p::fit_ellipse(pose(start), point(middle), pose(end), 1. / scale).unwrap();
+        close(candidate.length() / scale, reference.length(), 1e-10);
+        close(
+            (candidate.middle_heading() - reference.middle_heading()).sin(),
+            0.,
+            1e-10,
+        );
+        let scaled =
+            Dubins3p::range_angles(pose(start), point(middle), pose(end), 1. / scale).unwrap();
+        assert_eq!(scaled.len(), angles.len());
+        for (a, b) in scaled.iter().zip(&angles) {
+            close(*a, *b, 1e-10);
+        }
+    }
+}
