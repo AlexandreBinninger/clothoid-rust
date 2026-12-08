@@ -16,11 +16,12 @@ spiral uses the standard Fresnel normalization $\kappa(s)=\pi s$.
 | [Curve examples](curve-examples.svg) | Fitting, spline interpolation and geometric queries |
 | [Fresnel regimes](fresnel-regimes.svg) | Examples of slowly varying and oscillatory integrands, including a stationary point |
 | [Hermite fitting](hermite-fitting.svg) | The same endpoint poses with different curvature constraints |
+| [Two-arc and CLC fitting](g2-alternatives.svg) | Identical endpoint states, with different piecewise-linear curvature profiles |
 | [Spline curvature](spline-curvature.svg) | A waypoint spline and its continuous piecewise-linear curvature |
 | [Geometry detail](geometry-detail.svg) | A computed bounding box, parallel offset and closest-point projection |
 | [AABB hierarchy](aabb-hierarchy.svg) | A region query through a schematic median-split tree of sixteen spatially ordered segments |
 
-Regenerate all eight composed SVGs (including the logo) from the repository
+Regenerate all nine composed SVGs (including the logo) from the repository
 root:
 
 ```sh

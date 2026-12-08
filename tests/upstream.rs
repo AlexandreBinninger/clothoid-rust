@@ -488,3 +488,107 @@ fn upstream_offset_intersection_comparison() {
         "Offset intersections: {count} cases, {contacts} contacts, max base-parameter discrepancy {max_difference:e}"
     );
 }
+
+#[test]
+fn upstream_g2_alternative_comparison() {
+    use clothoid::{CompositeCurve, Error, fit_g2_clc, fit_g2_two_arc};
+    type Solver = fn(CurveSample, CurveSample) -> Result<CompositeCurve, Error>;
+    for (name, data, fit, nsegments) in [
+        (
+            "Two-arc",
+            include_str!("data/upstream_g2_two_arc.csv"),
+            fit_g2_two_arc as Solver,
+            2,
+        ),
+        (
+            "CLC",
+            include_str!("data/upstream_g2_clc.csv"),
+            fit_g2_clc as Solver,
+            3,
+        ),
+    ] {
+        let mut count = 0;
+        let mut matched = 0;
+        let mut upstream_failed = 0;
+        let mut additional = 0;
+        let mut max_length = 0.0_f64;
+        let mut max_segment = 0.0_f64;
+        let mut max_end = 0.0_f64;
+        for line in data.lines().skip(1) {
+            let v: Vec<_> = line.split(',').collect();
+            let start = CurveSample {
+                pose: Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+                curvature: f(&v, 3),
+            };
+            let end = CurveSample {
+                pose: Pose::new(f(&v, 4), f(&v, 5), f(&v, 6)),
+                curvature: f(&v, 7),
+            };
+            let chord = (end.pose.position.x - start.pose.position.x)
+                .hypot(end.pose.position.y - start.pose.position.y);
+            count += 1;
+            let rust = fit(start, end);
+            if v[8] != "ok" {
+                upstream_failed += 1;
+                if rust.is_err() {
+                    continue;
+                }
+                additional += 1;
+                println!("{name}: Rust-only success: {line}");
+            }
+            let path = rust.unwrap_or_else(|err| panic!("{name} failed {line}: {err:?}"));
+            assert_eq!(path.segments().len(), nsegments);
+            assert_eq!(path.start(), start);
+            assert_eq!(path.continuity(), clothoid::Continuity::G2);
+            let actual = path.end().unwrap();
+            let e = (actual.pose.position.x - end.pose.position.x)
+                .hypot(actual.pose.position.y - end.pose.position.y)
+                / chord;
+            max_end = max_end.max(e);
+            assert!(e < 1e-10, "{name} endpoint {line}: {e}");
+            assert!(heading_error(actual.pose.heading, end.pose.heading) < 1e-10);
+            assert!((actual.curvature - end.curvature).abs() * chord < 1e-10);
+            if nsegments == 3 {
+                assert_eq!(path.segments()[1].initial_curvature(), 0.);
+                assert_eq!(path.segments()[1].curvature_rate(), 0.);
+            }
+            if v[8] != "ok" {
+                continue;
+            }
+            matched += 1;
+            let cpp_lengths = [f(&v, 9), f(&v, 10), f(&v, 11)];
+            let cpp_length = cpp_lengths.iter().sum::<f64>();
+            let length_error = (path.length() - cpp_length).abs() / chord;
+            max_length = max_length.max(length_error);
+            assert!(
+                length_error < 1e-8,
+                "{name} length mismatch {line}, Rust length {}",
+                path.length()
+            );
+            // In a true single-clothoid solution the split is arbitrary.
+            let segments = path.segments();
+            let single = nsegments == 2
+                && (segments[0].curvature_rate() - segments[1].curvature_rate()).abs()
+                    * chord
+                    * chord
+                    < 1e-8;
+            if !single {
+                for (i, length) in [(0, cpp_lengths[0]), (nsegments - 1, cpp_lengths[2])] {
+                    let d = (segments[i].length() - length).abs() / chord;
+                    max_segment = max_segment.max(d);
+                    assert!(d < 1e-8, "{name} segment mismatch {line}: {d}");
+                }
+                if nsegments == 3 {
+                    let d = (segments[1].length() - cpp_lengths[1]).abs() / chord;
+                    max_segment = max_segment.max(d);
+                    assert!(d < 1e-8, "{name} middle mismatch {line}: {d}");
+                }
+            }
+        }
+        assert_eq!(count, 90);
+        assert_eq!(matched + upstream_failed, count);
+        println!(
+            "{name}: {matched}/{count} upstream successes matched; {additional} additional valid Rust solutions; max normalized length difference {max_length:e}, segment difference {max_segment:e}, endpoint error {max_end:e}"
+        );
+    }
+}

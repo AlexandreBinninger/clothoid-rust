@@ -89,6 +89,28 @@ the authority when the implementations disagree.
   length ratio is approximately 1.465. Further optimization of G²
   length and shape is a potential improvement.
 
+### Two-arc and clothoid–line–clothoid fitting
+
+The adapter calls upstream `G2solve2arc` and `G2solveCLC` on 90
+inputs each, including independently integrated known-feasible
+constructions. Unlike three-arc fitting, these families need not
+admit a solution for arbitrary endpoint states.
+
+| Metric | Two-arc | CLC |
+| --- | ---: | ---: |
+| Successful upstream and Rust fits | 35 / 90 | 8 / 90 |
+| Unsuccessful upstream and Rust fits | 55 / 90 | 82 / 90 |
+| Worst normalized total length difference | $1.90\times10^{-13}$ | $1.18\times10^{-15}$ |
+| Worst normalized segment length difference (nondegenerate splits) | $5.01\times10^{-13}$ | $2.59\times10^{-13}$ |
+| Worst normalized Rust endpoint position error | $1.95\times10^{-13}$ | $4.81\times10^{-14}$ |
+
+All successful paths satisfy the prescribed endpoint states and
+validated $G^2$ joins. Segment lengths in a rank-deficient
+single-clothoid solution are not unique, so the comparison
+excludes such splits from the segment-length metric. These
+convergence counts describe the pinned corpus rather than
+proofs of existence or nonexistence for all geometries.
+
 ### Multi-point G² splines
 
 The Rust port solves a global one-clothoid-per-interval system with
@@ -169,19 +191,24 @@ These are indicative timings, not a controlled compiler-level comparison.
 
 | Operation | Pinned C++ | Rust |
 | --- | ---: | ---: |
-| Near-straight position | 2,102 ns | 35 ns |
-| Moderate position | 124 ns | 239 ns |
-| Oscillatory position, no stationary point | 103 ns | 103 ns |
-| Oscillatory position, stationary point | 127 ns | 173 ns |
-| G¹ fitting | 861 ns | 827 ns |
-| G² fitting | 4,275 ns | 3,890 ns |
-| Ordinary clothoid projection | 4.10 µs | 21.94 µs |
-| Multi-turn projection | 1.89 µs | 4.36 µs |
-| Clothoid intersection (cold) | 121.90 µs | 667.53 µs |
+| Near-straight position | 1,944 ns | 35 ns |
+| Moderate position | 94 ns | 171 ns |
+| Oscillatory position, no stationary point | 86 ns | 143 ns |
+| Oscillatory position, stationary point | 108 ns | 217 ns |
+| G¹ fitting | 700 ns | 686 ns |
+| G² three-arc fitting | 3,034 ns | 3,082 ns |
+| G² two-arc fitting | 4,078 ns | 3,856 ns |
+| G² CLC fitting | 2,368 ns | 3,482 ns |
+| Ordinary clothoid projection | 3.15 µs | 16.33 µs |
+| Multi-turn projection | 1.86 µs | 2.75 µs |
+| Clothoid intersection (cold) | 116.47 µs | 504.40 µs |
 
 Rust additionally validates inputs and verifies the fitted endpoint
-before returning success. The G² solvers use different parameterizations
-and may produce different paths. The moderate-phase evaluator is still
+before returning success. The three-arc solvers use different
+parameterizations and may produce different paths. The two-arc and
+CLC benchmarks use the same endpoint states as the illustrated
+example; the Rust alternatives also construct a validated composite.
+The moderate-phase evaluator is still
 slower than upstream on this example, making it a candidate for further
 optimization rather than an area where performance parity is claimed.
 

@@ -155,13 +155,135 @@ println!("{mid:?}");
 The fixed-ratio family is intentionally restricted. Not all geometries
 are guaranteed to converge, and the result is not necessarily the
 shortest G² path. The upstream C++ solver uses a different parameterization
-and can produce different interior joins and lengths. Two-arc and
-clothoid-line-clothoid alternatives, constrained winding, broader
-stress tests, and additional optimization targets are future work.
-For multi-point interpolation already implemented, see [splines.md](splines.md).
+and can produce different interior joins and lengths. Constrained winding,
+broader stress tests, the upstream three-arc parameterization, and
+additional optimization targets remain future work.
+
+For endpoint data admitting simpler connections, the two-arc and
+clothoid–line–clothoid solvers below are also available.
+For multi-point interpolation, see [splines.md](splines.md).
 
 See [upstream-comparison.md](upstream-comparison.md) for empirical
 comparison results.
+
+## Two-clothoid and clothoid–line–clothoid fitting
+
+![Two clothoids and a clothoid–line–clothoid path connecting identical endpoint states, showing their distinct curvature profiles](assets/g2-alternatives.svg)
+
+*Both constructions satisfy the same endpoint positions, tangents
+and curvatures. The two-arc construction adjusts one interior
+curvature; the CLC construction makes both interior curvatures zero.*
+
+These are direct Rust adaptations of `G2solve2arc` and `G2solveCLC`
+in the original
+[ClothoidG2.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/ClothoidG2.cc)
+by Bertolazzi and Frego. They have more restrictive existence
+conditions than the three-clothoid family.
+
+### Two-arc formulation
+
+Following upstream, scale by half the chord $\lambda=D/2$, so
+the normalized endpoints are $(-1,0)$ and $(1,0)$.
+Define normalized curvatures $K_i=\lambda\kappa_i$ and
+$\delta=\phi_1-\phi_0$. If $L$ is the normalized total length and
+$\alpha$ is the first arc's length fraction, then the unknown
+normalized join curvature is
+
+$$
+K_*=\frac{2\delta}{L}-\alpha K_0-(1-\alpha)K_1.
+$$
+
+Let $\Delta K=K_1-K_0$ and define
+
+$$
+\begin{aligned}
+A(x,L)&=x\bigl[L(x\Delta K-K_0-K_1)+2\delta\bigr],\\
+G(x,L,\phi,K)&=x M_0\bigl(A(x,L),xKL,\phi\bigr).
+\end{aligned}
+$$
+
+The two real equations are the complex displacement constraint
+
+$$
+G(\alpha,L,\phi_0,K_0)-
+G(\alpha-1,L,\phi_1,K_1)=\frac{2}{L}.
+$$
+
+The negative fraction evaluates the second arc backwards from the
+last endpoint. The analytic Jacobian uses the same Fresnel moments
+as three-arc fitting. Upstream's affine-invariant damped Newton
+iteration starts from $(\alpha,L)=(1/2,2)$, enforcing
+$0<\alpha<1$ and $L>0$. The dimensional lengths are
+$\lambda L\alpha$ and $\lambda L(1-\alpha)$.
+
+### Clothoid–line–clothoid (CLC) formulation
+
+The straight middle segment must join both clothoids at zero curvature.
+Let $\psi$ be its chord-relative tangent direction and set
+
+$$
+D_0=\psi-\phi_0,\qquad D_1=\psi-\phi_1,\qquad
+X_i+\mathrm{i}Y_i=M_0(2D_i,-2D_i,D_i).
+$$
+
+With the same normalization as above, the transverse displacement
+equation reduces to one unknown:
+
+$$
+F(\psi)=\frac{D_0}{K_0}Y_0-\frac{D_1}{K_1}Y_1-\sin\psi=0.
+$$
+
+This is the original CLC equation divided by $K_0K_1$.
+Use damped Newton iteration starting at $\psi=0$, with the
+derivative computed analytically from the Fresnel moments.
+The physical segment lengths are
+
+$$
+\begin{aligned}
+\ell_0 &= 2\lambda\frac{D_0}{K_0},\\
+\ell_m &= 2\lambda\left(\cos\psi+
+\frac{D_1}{K_1}X_1-\frac{D_0}{K_0}X_0\right),\\
+\ell_1 &= -2\lambda\frac{D_1}{K_1}.
+\end{aligned}
+$$
+
+Both endpoint curvatures must be nonzero, and all three lengths
+must be strictly positive. The middle segment is stored as an
+exact line, so its curvature and curvature rate are exactly zero.
+
+### Choosing a construction
+
+```rust
+use clothoid::{CurveSample, Pose, fit_g2_two_arc, fit_g2_clc};
+
+let start = CurveSample {
+    pose: Pose::new(0.0, 0.0, -0.4),
+    curvature: 1.3,
+};
+let end = CurveSample {
+    pose: Pose::new(3.308741647, 1.962437855, 1.445),
+    curvature: 1.1,
+};
+
+let two = fit_g2_two_arc(start, end).unwrap();
+let clc = fit_g2_clc(start, end).unwrap();
+```
+
+Both alternatives return a validated `CompositeCurve`, with
+`segments()`, global arc-length sampling, offset and query APIs.
+They do not silently fall back to another family when no valid
+solution is found. If a restricted solver fails, try the more
+flexible `fit_g2`. The two-arc solver can also split a valid single
+clothoid in the rank-deficient case where the join is arbitrary.
+
+Like the existing Hermite solvers, these functions interpret headings
+modulo $2\pi$ using principal chord-relative angles. They use upstream's
+initial guesses and line search, with a stricter position residual
+and final dimensional endpoint and join checks. They are not
+global existence or shortest-path solvers.
+
+See the [upstream comparison](upstream-comparison.md) for the
+reproduced convergence results and numerical residuals.
 
 ## Please cite the original authors
 

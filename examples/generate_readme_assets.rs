@@ -3,6 +3,7 @@
 
 use clothoid::{
     ArcLengthCurve, BoundingBox, Clothoid, ClothoidSpline, CurveSample, Point, Pose, fit_g2,
+    fit_g2_clc, fit_g2_two_arc,
 };
 use std::{f64::consts::PI, fmt::Write, fs};
 
@@ -689,6 +690,131 @@ fn hermite_fitting() -> String {
     finish(out)
 }
 
+fn g2_alternatives() -> String {
+    // Construct endpoint states admitting both families, then fit them
+    // with the public solvers rather than drawing idealized curves.
+    let first = Clothoid::new(Pose::new(0., 0., -0.4), 1.3, -1.3 / 1.4, 1.4).unwrap();
+    let middle = Clothoid::segment(first.end().unwrap().pose, 1.).unwrap();
+    let last = Clothoid::new(middle.end().unwrap().pose, 0., 1.1 / 1.7, 1.7).unwrap();
+    let start = first.sample(0.).unwrap();
+    let end = last.end().unwrap();
+    let two = fit_g2_two_arc(start, end).unwrap();
+    let clc = fit_g2_clc(start, end).unwrap();
+    let mut range = sample(&two, 220);
+    range.extend(sample(&clc, 220));
+    let mut out = figure(
+        900,
+        412,
+        "Two-arc and clothoid-line-clothoid G2 fitting",
+        "Identical endpoint positions, tangents and curvatures. The two-arc curve has one curvature knot; clothoid-line-clothoid has a straight middle segment with exactly zero curvature.",
+    );
+    let ymin = two.segments()[0].end().unwrap().curvature.min(0.) - 0.06;
+    let ymax = start.curvature.max(end.curvature) + 0.06;
+    for (x, title, subtitle, curve) in [
+        (22., "Two clothoids", "One curvature-continuous join", &two),
+        (
+            462.,
+            "Clothoid–line–clothoid",
+            "Zero curvature along the middle",
+            &clc,
+        ),
+    ] {
+        write!(out,r#"<rect x="{x}" y="18" width="416" height="376" rx="12" fill="rgb(25,53,61)" stroke="{GRID}"/>"#).unwrap();
+        text(
+            &mut out,
+            x + 16.,
+            47.,
+            title,
+            22.,
+            INK,
+            r#"font-weight="700""#,
+        );
+        text(&mut out, x + 16., 71., subtitle, 14., MUTED, "");
+        let m = Mapping::new(&range, x + 35., 87., 346., 123.);
+        let map = |p: Point| {
+            Point::new(
+                x + 35. + 346. * p.x,
+                350. - 106. * (p.y - ymin) / (ymax - ymin),
+            )
+        };
+        let zero = map(Point::default()).y;
+        line(
+            &mut out,
+            Point::new(x + 35., zero),
+            Point::new(x + 381., zero),
+            MUTED,
+            1.,
+            r#"stroke-dasharray="4 5""#,
+        );
+        text(&mut out, x + 18., zero + 5., "0", 12., MUTED, "");
+        text(
+            &mut out,
+            x + 16.,
+            229.,
+            "Curvature κ",
+            15.,
+            INK,
+            r#"font-weight="600""#,
+        );
+        let mut begin = 0.;
+        for (j, (arc, &end_s)) in curve
+            .segments()
+            .iter()
+            .zip(curve.segment_ends())
+            .enumerate()
+        {
+            let color = if j == 1 { ORANGE } else { TEAL };
+            stroke_path(&mut out, &sample(arc, 160), |p| m.map(p), color, 5., "");
+            let a = map(Point::new(begin / curve.length(), arc.initial_curvature()));
+            let b = map(Point::new(
+                end_s / curve.length(),
+                arc.end().unwrap().curvature,
+            ));
+            line(&mut out, a, b, color, 3.8, "");
+            if j + 1 < curve.segments().len() {
+                dot(
+                    &mut out,
+                    m.map(arc.end().unwrap().pose.position),
+                    4.,
+                    INK,
+                    BG,
+                );
+                dot(&mut out, b, 4., INK, BG);
+            }
+            begin = end_s;
+        }
+        for p in [start.pose.position, end.pose.position] {
+            dot(&mut out, m.map(p), 5., INK, BG);
+        }
+        for p in [
+            Point::new(0., start.curvature),
+            Point::new(1., end.curvature),
+        ] {
+            dot(&mut out, map(p), 4.5, INK, BG);
+        }
+        text(&mut out, x + 35., 375., "0", 12., MUTED, "");
+        text(
+            &mut out,
+            x + 381.,
+            375.,
+            "1",
+            12.,
+            MUTED,
+            r#"text-anchor="end""#,
+        );
+        text(
+            &mut out,
+            x + 208.,
+            375.,
+            "s / L",
+            14.,
+            MUTED,
+            r#"text-anchor="middle""#,
+        );
+    }
+    finish(out)
+}
+
 fn spline_curvature() -> String {
     let waypoints = [
         Point::new(0., 0.),
@@ -1201,6 +1327,7 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/curve-examples.svg", showcase())?;
     fs::write("docs/assets/fresnel-regimes.svg", fresnel_regimes())?;
     fs::write("docs/assets/hermite-fitting.svg", hermite_fitting())?;
+    fs::write("docs/assets/g2-alternatives.svg", g2_alternatives())?;
     fs::write("docs/assets/spline-curvature.svg", spline_curvature())?;
     fs::write("docs/assets/geometry-detail.svg", geometry_detail())?;
     fs::write("docs/assets/aabb-hierarchy.svg", aabb_hierarchy())?;

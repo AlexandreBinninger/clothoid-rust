@@ -123,3 +123,136 @@ fn g2_recovers_a_single_clothoid() {
         close(a.curvature, b.curvature, 1e-10);
     }
 }
+
+fn validate_alternative(
+    path: &clothoid::CompositeCurve,
+    start: CurveSample,
+    end: CurveSample,
+    count: usize,
+) {
+    assert_eq!(path.segments().len(), count);
+    assert_eq!(path.continuity(), clothoid::Continuity::G2);
+    assert_eq!(path.start(), start);
+    let actual = path.end().unwrap();
+    let chord = (end.pose.position.x - start.pose.position.x)
+        .hypot(end.pose.position.y - start.pose.position.y);
+    assert!(
+        (actual.pose.position.x - end.pose.position.x)
+            .hypot(actual.pose.position.y - end.pose.position.y)
+            < 1e-10 * chord
+    );
+    let (s, c) = (actual.pose.heading - end.pose.heading).sin_cos();
+    assert!(s.atan2(c).abs() < 1e-10);
+    close(actual.curvature, end.curvature, 1e-10 / chord);
+    for pair in path.segments().windows(2) {
+        let join = pair[0].end().unwrap();
+        assert_eq!(join.pose, pair[1].start());
+        close(join.curvature, pair[1].initial_curvature(), 1e-10 / chord);
+    }
+    for arc in path.segments() {
+        assert!(arc.length() > 0.);
+    }
+}
+
+#[test]
+fn two_arc_known_construction_and_degenerate_cases() {
+    use clothoid::{Clothoid, fit_g2_two_arc};
+    let first = Clothoid::new(Pose::new(1., -2., 0.3), 0.3, (-0.6 - 0.3) / 0.8, 0.8).unwrap();
+    let join = first.end().unwrap();
+    let second =
+        Clothoid::new(join.pose, join.curvature, (0.5 - join.curvature) / 1.6, 1.6).unwrap();
+    let start = first.sample(0.).unwrap();
+    let end = second.end().unwrap();
+    let path = fit_g2_two_arc(start, end).unwrap();
+    validate_alternative(&path, start, end, 2);
+    close(path.segments()[0].length(), 0.8, 1e-9);
+    close(path.segments()[1].length(), 1.6, 1e-9);
+    let angle = 0.6_f64;
+    for scale in [1e-6, 1e6] {
+        let transform = |s: CurveSample| {
+            let p = s.pose.position;
+            state(
+                scale * (p.x * angle.cos() - p.y * angle.sin()),
+                scale * (p.x * angle.sin() + p.y * angle.cos()),
+                s.pose.heading + angle - TAU,
+                s.curvature / scale,
+            )
+        };
+        let a = transform(start);
+        let b = transform(end);
+        let transformed = fit_g2_two_arc(a, b).unwrap();
+        validate_alternative(&transformed, a, b, 2);
+        for (seg, original) in transformed.segments().iter().zip(path.segments()) {
+            close(seg.length() / scale, original.length(), 1e-9);
+        }
+    }
+
+    for c in [
+        Clothoid::segment(Pose::new(0., 0., 0.), 4.).unwrap(),
+        Clothoid::circle_arc(Pose::default(), 0.5, 3.).unwrap(),
+        Clothoid::new(Pose::new(0., 0., 0.25), -0.2, 0.15, 3.).unwrap(),
+    ] {
+        let start = c.sample(0.).unwrap();
+        let end = c.end().unwrap();
+        let fitted = fit_g2_two_arc(start, end).unwrap();
+        validate_alternative(&fitted, start, end, 2);
+        close(fitted.length(), c.length(), 1e-9);
+    }
+}
+
+#[test]
+fn clc_known_construction_and_scaling() {
+    use clothoid::{Clothoid, fit_g2_clc};
+    let first = Clothoid::new(Pose::new(-1., 2., -0.2), 0.5, -0.5 / 0.8, 0.8).unwrap();
+    let line = Clothoid::segment(first.end().unwrap().pose, 2.).unwrap();
+    let last = Clothoid::new(line.end().unwrap().pose, 0., 0.35 / 1.2, 1.2).unwrap();
+    let start = first.sample(0.).unwrap();
+    let end = last.end().unwrap();
+    let path = fit_g2_clc(start, end).unwrap();
+    validate_alternative(&path, start, end, 3);
+    for (arc, length) in path.segments().iter().zip([0.8, 2., 1.2]) {
+        close(arc.length(), length, 1e-10);
+    }
+    assert_eq!(path.segments()[1].initial_curvature(), 0.);
+    assert_eq!(path.segments()[1].curvature_rate(), 0.);
+    for scale in [1e-6, 10., 1e6] {
+        let angle = 0.7_f64;
+        let transform = |s: CurveSample| {
+            let p = s.pose.position;
+            state(
+                scale * (p.x * angle.cos() - p.y * angle.sin()),
+                scale * (p.x * angle.sin() + p.y * angle.cos()),
+                s.pose.heading + angle + TAU,
+                s.curvature / scale,
+            )
+        };
+        let a = transform(start);
+        let b = transform(end);
+        let fit = fit_g2_clc(a, b).unwrap();
+        validate_alternative(&fit, a, b, 3);
+        for (seg, original) in fit.segments().iter().zip(path.segments()) {
+            close(seg.length() / scale, original.length(), 1e-9);
+        }
+    }
+}
+
+#[test]
+fn alternative_invalid_and_infeasible_data() {
+    use clothoid::{fit_g2_clc, fit_g2_two_arc};
+    for fit in [fit_g2_two_arc, fit_g2_clc] {
+        let start = state(0., 0., 0., 0.3);
+        assert_eq!(fit(start, start), Err(Error::CoincidentEndpoints));
+        assert_eq!(
+            fit(start, state(1., 0., 0., f64::NAN)),
+            Err(Error::NonFiniteInput)
+        );
+    }
+    assert_eq!(
+        fit_g2_clc(state(0., 0., 0., 0.), state(1., 0., 0., 0.)),
+        Err(Error::NoConvergence)
+    );
+    assert_eq!(
+        fit_g2_clc(state(0., 0., 0., 0.3), state(1., 0., 0., 0.3)),
+        Err(Error::NoConvergence)
+    );
+}

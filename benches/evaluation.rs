@@ -1,5 +1,5 @@
 //! Reproducible dependency-free benchmark. Run with cargo bench --bench evaluation.
-use clothoid::{Clothoid, CurveSample, Point, Pose, fit_g2};
+use clothoid::{Clothoid, CurveSample, Point, Pose, fit_g2, fit_g2_clc, fit_g2_two_arc};
 use std::{hint::black_box, time::Instant};
 
 fn measure(mut f: impl FnMut(), iterations: u32) -> f64 {
@@ -64,6 +64,29 @@ fn main() {
         10_000,
     );
     println!("{:36} {ns:12.1} ns/op", "G2 fitting");
+
+    let a = CurveSample {
+        pose: Pose::new(0., 0., -0.4),
+        curvature: 1.3,
+    };
+    let b = CurveSample {
+        pose: Pose::new(3.308741647, 1.962437855, 1.445),
+        curvature: 1.1,
+    };
+    let ns = measure(
+        || {
+            black_box(fit_g2_two_arc(black_box(a), black_box(b)).unwrap());
+        },
+        10_000,
+    );
+    println!("{:36} {ns:12.1} ns/op", "G2 two-arc fitting");
+    let ns = measure(
+        || {
+            black_box(fit_g2_clc(black_box(a), black_box(b)).unwrap());
+        },
+        10_000,
+    );
+    println!("{:36} {ns:12.1} ns/op", "G2 CLC fitting");
 
     for (name, k, dk, length) in [
         ("Clothoid projection", -0.2, 0.15, 7.),

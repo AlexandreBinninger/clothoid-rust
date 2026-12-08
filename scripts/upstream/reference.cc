@@ -63,6 +63,18 @@ static void benchmark() {
       throw std::runtime_error("G2 benchmark failed");
     sink = solver.total_length();
   }, 10000));
+  print("G2 two-arc fitting", measure([] {
+    G2lib::G2solve2arc solver;
+    if (solver.build(0.,0.,-0.4,1.3,3.308741647,1.962437855,1.445,1.1)<0)
+      throw std::runtime_error("G2 two-arc benchmark failed");
+    sink = solver.S0().length()+solver.S1().length();
+  }, 10000));
+  print("G2 CLC fitting", measure([] {
+    G2lib::G2solveCLC solver;
+    if (solver.build(0.,0.,-0.4,1.3,3.308741647,1.962437855,1.445,1.1)<0)
+      throw std::runtime_error("G2 CLC benchmark failed");
+    sink = solver.S0().length()+solver.SM().length()+solver.S1().length();
+  }, 10000));
   struct ProjectionCase {const char* name; double k, dk, length;};
   for (auto test : {ProjectionCase{"Clothoid projection", -0.2, 0.15, 7},
                     ProjectionCase{"Multi-turn projection", 4, 0.25, 20}}) {
@@ -142,6 +154,43 @@ int main(int argc, char** argv) {
             << ',' << std::max(pos_error(a, b), pos_error(b, c))
             << ',' << std::max(heading_error(a, b), heading_error(b, c))
             << ',' << std::max(curvature_error(a, b), curvature_error(b, c));
+      } else if (type == 'T' || type == 'L') {
+        double x0,y0,th0,k0,x1,y1,th1,k1;
+        if (!(in >> x0 >> y0 >> th0 >> k0 >> x1 >> y1 >> th1 >> k1)) return 2;
+        // Record the actual upstream segment lengths, curvatures and
+        // continuity residuals, including those reported by successful
+        // but numerically imperfect builds.
+        const auto emit = [&](const auto& a, const G2lib::ClothoidCurve* m, const auto& b) {
+          const auto pos = [](const auto& p, const auto& q) {
+            return std::hypot(p.x_end()-q.x_begin(), p.y_end()-q.y_begin());
+          };
+          const auto angle = [](const auto& p, const auto& q) {
+            return std::abs(std::remainder(p.theta_end()-q.theta_begin(), 2*std::acos(-1.0)));
+          };
+          const auto curv = [](const auto& p, const auto& q) {
+            return std::abs(p.kappa_end()-q.kappa_begin());
+          };
+          out << ',' << a.length() << ',' << (m ? m->length() : 0.) << ',' << b.length()
+              << ',' << a.kappa_end() << ',' << b.kappa_begin()
+              << ',' << (m ? std::max(pos(a,*m),pos(*m,b)) : pos(a,b))
+              << ',' << (m ? std::max(angle(a,*m),angle(*m,b)) : angle(a,b))
+              << ',' << (m ? std::max(curv(a,*m),curv(*m,b)) : curv(a,b));
+        };
+        if (type == 'T') {
+          G2lib::G2solve2arc solver;
+          if (solver.build(x0,y0,th0,k0,x1,y1,th1,k1)<0) {
+            std::cout << "RESULT," << id << ",error\n";
+            continue;
+          }
+          emit(solver.S0(),nullptr,solver.S1());
+        } else {
+          G2lib::G2solveCLC solver;
+          if (solver.build(x0,y0,th0,k0,x1,y1,th1,k1)<0) {
+            std::cout << "RESULT," << id << ",error\n";
+            continue;
+          }
+          emit(solver.S0(),&solver.SM(),solver.S1());
+        }
       } else if (type == 'Q') {
         double x0,y0,th,k,dk,l,qx,qy,s,d;
         if (!(in >> x0 >> y0 >> th >> k >> dk >> l >> qx >> qy >> s >> d)) return 2;

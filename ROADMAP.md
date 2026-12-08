@@ -24,6 +24,7 @@ Source layout:
 - `src/fresnel.rs`: generalized Fresnel integral and moment evaluation
 - `src/fit.rs`: normalized G¹ interpolation solver and curvature derivatives
 - `src/g2.rs`: three-clothoid G² Hermite fitting
+- `src/g2_alternatives.rs`: upstream two-arc and clothoid–line–clothoid G² fitting
 - `src/composite.rs`: continuity-validated clothoid lists
 - `src/spline.rs`: global waypoint-interpolating G² splines
 - `src/arc_length.rs`: shared evaluation interface
@@ -61,7 +62,8 @@ fixtures should be optional and testing-only.
 - [ ] Port the variational biarc-spline optimization targets.
 - [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.
 - [ ] Broaden G² convergence testing and improve path length and shape selection.
-- [ ] Implement two-arc and clothoid-line-clothoid G² alternatives.
+- [x] Port two-arc and clothoid-line-clothoid G² alternatives.
+- [ ] Match the upstream three-arc solver parameterization and fixed outer-length variants.
 - [x] Multi-point curvature-continuous splines (natural, clamped P1-type and periodic P2-type).
 - [x] Prescribed waypoint G² states and Hermite fallback.
 - [x] Compare P1/P2 splines against pinned upstream.
