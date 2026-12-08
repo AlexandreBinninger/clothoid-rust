@@ -1,6 +1,34 @@
 //! Shared conservative chord bounds used by the geometric query algorithms.
 
-use crate::{BoundingBox, Clothoid, Error, Point, geometry::phase_rounding_margin};
+use crate::{
+    ArcLengthCurve, BoundingBox, Clothoid, Error, Point,
+    geometry::{phase_rounding_margin, reduced_heading},
+};
+
+/// Internal narrow-phase interface for a clothoid or its regular parallel.
+/// Both use their own unit-speed parameter; the base geometry supplies
+/// monotone-heading cuts for the tangent-triangle construction.
+pub(crate) trait QueryArc: ArcLengthCurve {
+    fn query_heading(&self, s: f64) -> Result<f64, Error>;
+    fn query_margin(&self) -> f64;
+    fn base_geometry(&self) -> &Clothoid;
+    fn parameter_at_base(&self, s: f64) -> Result<f64, Error>;
+}
+
+impl QueryArc for Clothoid {
+    fn query_heading(&self, s: f64) -> Result<f64, Error> {
+        reduced_heading(self, s)
+    }
+    fn query_margin(&self) -> f64 {
+        phase_rounding_margin(self)
+    }
+    fn base_geometry(&self) -> &Clothoid {
+        self
+    }
+    fn parameter_at_base(&self, s: f64) -> Result<f64, Error> {
+        Ok(s)
+    }
+}
 
 pub(crate) const MAX_QUERY_NODES: usize = 200_000;
 
@@ -62,19 +90,28 @@ pub(crate) struct Interval {
 }
 
 impl Interval {
-    pub fn new(curve: &Clothoid, a: f64, b: f64) -> Result<Self, Error> {
+    pub fn new(curve: &impl QueryArc, a: f64, b: f64) -> Result<Self, Error> {
         Self::with_points(curve, a, b, curve.position_at(a)?, curve.position_at(b)?)
     }
 
-    fn with_points(curve: &Clothoid, a: f64, b: f64, p: Point, q: Point) -> Result<Self, Error> {
+    fn with_points(
+        curve: &impl QueryArc,
+        a: f64,
+        b: f64,
+        p: Point,
+        q: Point,
+    ) -> Result<Self, Error> {
         let h = b - a;
+        // On a regular offset, kappa / |1 - d*kappa| is monotone
+        // on the base curvature interval, so endpoint absolute maxima
+        // remain valid for both representations.
         let max_curvature = curve
             .curvature_at(a)?
             .abs()
             .max(curve.curvature_at(b)?.abs());
         let dev = (0.125 * max_curvature * h * h).min(0.5 * h);
         let base = BoundingBox::between(p, q);
-        let deviation = dev + base.rounding_margin(curve.length()) + phase_rounding_margin(curve);
+        let deviation = dev + base.rounding_margin(curve.length()) + curve.query_margin();
         let bounds = base.padded(deviation);
         Ok(Self {
             a,
@@ -93,7 +130,7 @@ impl Interval {
     pub fn midpoint(&self) -> f64 {
         self.a + 0.5 * self.length()
     }
-    pub fn split(&self, curve: &Clothoid) -> Result<(Self, Self), Error> {
+    pub fn split(&self, curve: &impl QueryArc) -> Result<(Self, Self), Error> {
         let m = self.midpoint();
         if m == self.a || m == self.b {
             return Err(Error::QueryLimit);

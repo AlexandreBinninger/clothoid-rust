@@ -141,7 +141,9 @@ queries much cheaper. Worst-case work can still be $\mathcal{O}(n)$
 for projection or $\mathcal{O}(nm)$ for trees whose boxes all overlap;
 the hierarchy does not claim uniformly sublinear behavior. This is a
 segment-level cached index. The subarc triangle indices used for
-individual intersections are built per query, not cached.
+individual intersections are built per query, not cached. Regular
+offset projection and intersections use the same subarc triangles;
+composite offsets also use a segment AABB tree, rebuilt per query.
 
 ## Benchmarks
 

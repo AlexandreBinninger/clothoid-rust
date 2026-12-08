@@ -8,11 +8,11 @@
 //! <https://doi.org/10.1016/j.matcom.2019.10.001>.
 
 use crate::{
-    AabbTree, Clothoid, CompositeCurve, Error, Point,
+    AabbTree, Clothoid, CompositeCurve, CompositeOffsetCurve, Error, OffsetCurve, Point,
     bounding_triangle::subarcs,
     geometry::{linear_speed_inverse, reduced_heading},
     query::{
-        Interval, MAX_QUERY_NODES, check_tolerance, chord_parameter, chord_point, cross,
+        Interval, MAX_QUERY_NODES, QueryArc, check_tolerance, chord_parameter, chord_point, cross,
         default_tolerance, diff, distance, dot,
     },
 };
@@ -29,7 +29,7 @@ pub struct Intersection {
     pub residual: f64,
 }
 
-fn contact(a: &Clothoid, b: &Clothoid, s: f64, t: f64) -> Result<Intersection, Error> {
+fn contact(a: &impl QueryArc, b: &impl QueryArc, s: f64, t: f64) -> Result<Intersection, Error> {
     let p = a.position_at(s)?;
     let q = b.position_at(t)?;
     let residual = distance(p, q);
@@ -106,36 +106,36 @@ impl Clothoid {
 /// Same noncircular spiral, possibly trimmed and/or reversed. Its
 /// linear curvature law determines the relative parameter shift.
 fn shared_spiral(a: &Clothoid, b: &Clothoid, tol: f64) -> Result<bool, Error> {
+    Ok(shared_spiral_oriented(a, b, tol, 1.)? || shared_spiral_oriented(a, b, tol, -1.)?)
+}
+
+fn shared_spiral_oriented(a: &Clothoid, b: &Clothoid, tol: f64, sign: f64) -> Result<bool, Error> {
     let dk = a.curvature_rate();
     if dk == 0.0 || dk != b.curvature_rate() {
         return Ok(false);
     }
-    for sign in [1.0, -1.0] {
-        let shift = (sign * b.initial_curvature() - a.initial_curvature()) / dk;
-        if !shift.is_finite() {
-            continue;
-        }
-        let last = shift + sign * b.length();
-        let lo = shift.min(last).max(0.);
-        let hi = shift.max(last).min(a.length());
-        if hi - lo <= tol {
-            continue;
-        }
-        let s = lo + 0.5 * (hi - lo);
-        let t = (sign * (s - shift)).clamp(0., b.length());
-        if distance(a.position_at(s)?, b.position_at(t)?) <= tol {
-            let u = tangent(a, s)?;
-            let v = tangent(b, t)?;
-            if (1. - sign * dot(u, v)).abs() <= 1e-12 && cross(u, v).abs() <= 1e-10 {
-                return Ok(true);
-            }
-        }
+    let shift = (sign * b.initial_curvature() - a.initial_curvature()) / dk;
+    if !shift.is_finite() {
+        return Ok(false);
+    }
+    let last = shift + sign * b.length();
+    let lo = shift.min(last).max(0.);
+    let hi = shift.max(last).min(a.length());
+    if hi - lo <= tol {
+        return Ok(false);
+    }
+    let s = lo + 0.5 * (hi - lo);
+    let t = (sign * (s - shift)).clamp(0., b.length());
+    if distance(a.position_at(s)?, b.position_at(t)?) <= tol {
+        let u = tangent(a, s)?;
+        let v = tangent(b, t)?;
+        return Ok((1. - sign * dot(u, v)).abs() <= 1e-12 && cross(u, v).abs() <= 1e-10);
     }
     Ok(false)
 }
 
-fn tangent(curve: &Clothoid, s: f64) -> Result<Point, Error> {
-    let (sin, cos) = reduced_heading(curve, s)?.sin_cos();
+fn tangent(curve: &impl QueryArc, s: f64) -> Result<Point, Error> {
+    let (sin, cos) = curve.query_heading(s)?.sin_cos();
     Ok(Point::new(cos, sin))
 }
 
@@ -185,7 +185,10 @@ fn line_line(a: &Clothoid, b: &Clothoid, tol: f64) -> Result<Vec<Intersection>, 
 /// Split into monotone signed-line-distance intervals by enumerating
 /// all tangent directions parallel to the line. Unlike bounding boxes,
 /// intersections must retain every winding, not only extremal turns.
-fn line_breaks(curve: &Clothoid, angle: f64) -> Result<Vec<f64>, Error> {
+fn line_breaks(arc: &impl QueryArc, angle: f64) -> Result<Vec<f64>, Error> {
+    // Parallel tangents (including reversed offsets) cross the same
+    // headings modulo pi as their base clothoid.
+    let curve = arc.base_geometry();
     let length = curve.length();
     let mut cuts = vec![0., length];
     let dk = curve.curvature_rate();
@@ -236,10 +239,14 @@ fn line_breaks(curve: &Clothoid, angle: f64) -> Result<Vec<f64>, Error> {
     }
     cuts.sort_by(f64::total_cmp);
     cuts.dedup_by(|a, b| *a == *b);
-    Ok(cuts)
+    cuts.into_iter().map(|s| arc.parameter_at_base(s)).collect()
 }
 
-fn line_curve(line: &Clothoid, curve: &Clothoid, tol: f64) -> Result<Vec<Intersection>, Error> {
+fn line_curve(
+    line: &Clothoid,
+    curve: &impl QueryArc,
+    tol: f64,
+) -> Result<Vec<Intersection>, Error> {
     let p = line.start().position;
     let u = tangent(line, 0.)?;
     let f = |s: f64| -> Result<f64, Error> {
@@ -498,7 +505,12 @@ fn closest_chords(a: &Interval, b: &Interval) -> (f64, f64, f64) {
         .unwrap_or((0., 0., 0.))
 }
 
-fn subdivide(a: &Clothoid, b: &Clothoid, tol: f64, scale: f64) -> Result<Vec<Intersection>, Error> {
+fn subdivide(
+    a: &impl QueryArc,
+    b: &impl QueryArc,
+    tol: f64,
+    scale: f64,
+) -> Result<Vec<Intersection>, Error> {
     let mut stack = if let (Some(left), Some(right)) = (subarcs(a)?, subarcs(b)?) {
         let lt = AabbTree::from_boxes(&left.iter().map(|s| s.bounds).collect::<Vec<_>>());
         let rt = AabbTree::from_boxes(&right.iter().map(|s| s.bounds).collect::<Vec<_>>());
@@ -608,8 +620,8 @@ fn subdivide(a: &Clothoid, b: &Clothoid, tol: f64, scale: f64) -> Result<Vec<Int
 }
 
 fn refine_pair(
-    a: &Clothoid,
-    b: &Clothoid,
+    a: &impl QueryArc,
+    b: &impl QueryArc,
     ia: &Interval,
     ib: &Interval,
     mut s: f64,
@@ -714,6 +726,115 @@ impl CompositeCurve {
             let a = &self.segments()[i];
             let b = &other.segments()[j];
             for mut h in a.intersections_with_tolerance(b, tolerance)? {
+                h.s = self.global_parameter(i, h.s);
+                h.other_s = other.global_parameter(j, h.other_s);
+                hits.push(h);
+            }
+            Ok(())
+        })?;
+        dedup(&mut hits, 8. * tolerance);
+        Ok(hits)
+    }
+}
+
+impl OffsetCurve {
+    /// Find isolated intersections between regular offsets. Both reported
+    /// parameters are arc lengths on the respective offset curves.
+    /// Use a zero offset for intersections against a base clothoid.
+    pub fn intersections(&self, other: &Self) -> Result<Vec<Intersection>, Error> {
+        self.intersections_with_tolerance(
+            other,
+            default_tolerance(self.length().max(other.length())),
+        )
+    }
+
+    pub fn intersections_with_tolerance(
+        &self,
+        other: &Self,
+        tolerance: f64,
+    ) -> Result<Vec<Intersection>, Error> {
+        check_tolerance(tolerance)?;
+        let a_box = self.bounding_box()?;
+        let b_box = other.bounding_box()?;
+        let scale = self.length().max(other.length()).max(tolerance);
+        let roundoff = 4. * a_box.union(&b_box).rounding_margin(scale);
+        let tol = tolerance.max(roundoff);
+        if !a_box.padded(tol).intersects(&b_box) {
+            return Ok(Vec::new());
+        }
+        if self.length() > 0. && other.length() > 0. && self == other {
+            return Err(Error::NonIsolatedIntersection);
+        }
+        for sign in [1., -1.] {
+            if self.distance() == sign * other.distance()
+                && shared_spiral_oriented(self.base(), other.base(), roundoff, sign)?
+            {
+                return Err(Error::NonIsolatedIntersection);
+            }
+        }
+        // Exact line/circle offsets are represented by ordinary clothoids.
+        // Keep the existing analytical special cases for these primitives.
+        let a = self.equivalent_clothoid()?;
+        let b = other.equivalent_clothoid()?;
+        let is_line = |c: &Clothoid| c.initial_curvature() == 0. && c.curvature_rate() == 0.;
+        let hits = match (a, b) {
+            (Some(a), Some(b)) => a.intersections_with_tolerance(&b, tol)?,
+            (Some(a), _) if is_line(&a) => line_curve(&a, other, tol)?,
+            (_, Some(b)) if is_line(&b) => {
+                let mut hits = line_curve(&b, self, tol)?;
+                for h in &mut hits {
+                    std::mem::swap(&mut h.s, &mut h.other_s);
+                }
+                hits
+            }
+            _ => subdivide(self, other, tol, scale)?,
+        };
+        // Evaluate the original offsets even for the equivalent-arc
+        // special cases, so the returned residual matches their positions.
+        let mut result = Vec::with_capacity(hits.len());
+        for h in hits {
+            let actual = contact(self, other, h.s, h.other_s)?;
+            if actual.residual <= tol {
+                result.push(actual);
+            }
+        }
+        dedup(&mut result, 8. * tol);
+        Ok(result)
+    }
+}
+
+impl CompositeOffsetCurve {
+    pub fn intersections(&self, other: &Self) -> Result<Vec<Intersection>, Error> {
+        self.intersections_with_tolerance(
+            other,
+            default_tolerance(self.length().max(other.length())),
+        )
+    }
+    pub fn intersections_with_tolerance(
+        &self,
+        other: &Self,
+        tolerance: f64,
+    ) -> Result<Vec<Intersection>, Error> {
+        check_tolerance(tolerance)?;
+        let boxes = |c: &Self| {
+            c.segments()
+                .iter()
+                .map(OffsetCurve::bounding_box)
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let left = AabbTree::from_boxes(&boxes(self)?);
+        let right = AabbTree::from_boxes(&boxes(other)?);
+        let bounds = left
+            .bounding_box()
+            .ok_or(Error::EmptyCurve)?
+            .union(&right.bounding_box().ok_or(Error::EmptyCurve)?);
+        let margin = tolerance
+            .max(4. * bounds.rounding_margin(self.length().max(other.length()).max(tolerance)));
+        let mut hits = Vec::new();
+        left.visit_overlaps(&right, margin, |i, j| {
+            for mut h in
+                self.segments()[i].intersections_with_tolerance(&other.segments()[j], tolerance)?
+            {
                 h.s = self.global_parameter(i, h.s);
                 h.other_s = other.global_parameter(j, h.other_s);
                 hits.push(h);

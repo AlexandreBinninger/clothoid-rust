@@ -115,7 +115,7 @@ fn main() -> Result<(), clothoid::Error> {
 | **Splines** | Multi-point $G^2$ natural, clamped and closed periodic splines; prescribed waypoint states; initial $G^1$ biarc splines |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
-| **Queries** | Upstream-style closest-point projection and tangent-triangle intersections, with AABB acceleration |
+| **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular ISO offsets, with AABB acceleration |
 
 The port is **under active development**. G² fitting, projection, intersection
 and biarc spline implementations are still being extended toward the
@@ -169,6 +169,8 @@ let curve = Clothoid::new(Pose::new(0.0, 0.0, 0.1), -0.2, 0.15, 6.0).unwrap();
 let bounds = curve.bounding_box().unwrap();
 let closest = curve.project(Point::new(2.0, 1.0)).unwrap();
 let offset = curve.offset(0.2).unwrap();
+let offset_closest = offset.project(Point::new(2.0, 1.0)).unwrap();
+let base_s = offset.base_parameter(offset_closest.s).unwrap();
 let (left, right) = curve.split_at(3.0).unwrap();
 ```
 
@@ -198,6 +200,7 @@ optional; everyday Rust tests run offline without C++.
 | G¹ / G² upstream fits | 293 / 82 |
 | P1/P2 upstream spline comparisons | 12 |
 | Geometry, biarcs and intersection comparisons | 165 |
+| Regular offset projection and intersection comparisons | 48 |
 
 See [numerical methods](docs/numerics.md) and the
 [upstream comparison report](docs/upstream-comparison.md) for measured

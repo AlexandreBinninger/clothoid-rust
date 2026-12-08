@@ -119,8 +119,39 @@ All corresponding Rust comparison tests pass:
 These results are specific to the frozen comparison corpus. The Rust
 query algorithms now follow the upstream base-curve projection and
 tangent-triangle intersection methods; the explicit verification path
-and conservative chord fallback are retained. Full offset-query and
-performance parity are not yet claimed.
+and conservative chord fallback are retained. Performance parity
+is not yet claimed.
+
+### Regular ISO offset queries
+
+The pinned adapter also calls the original `closest_point_ISO` and
+`intersect_ISO` methods for 32 projection and 16 intersection cases.
+The corpus includes both offset signs, regular offsets beyond the
+radius of curvature (reversed tangent), and zero-offset intersections.
+The frozen reference parameters are base arc lengths; Rust converts
+its offset parameters back to base arc lengths before comparison.
+
+- Intersection counts match in all 16 cases (13 contacts in total).
+  The largest base-parameter difference is $4.50\times10^{-10}$.
+- 19 of the 32 projection distances agree within the comparison
+  tolerance ($10^{-8}$ times the curve scale); the largest discrepancy
+  among these cases is $9.12\times10^{-13}$.
+- In the remaining 13 cases, Rust returns a smaller distance than
+  the point at the upstream returned base parameter. The largest
+  decrease in this corpus is about 0.07594 length units.
+
+The upstream offset projection iteration in the pinned
+[Clothoid.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/Clothoid.cc)
+uses a signed-speed factor $1+d\kappa$, whereas its ISO position
+evaluation has derivative $(1-d\kappa)\mathbf T$. It can also
+return a point evaluated before its final parameter update. We
+therefore compare the actual upstream curve point evaluated at its
+returned parameter. Rust uses the correct offset arc-length geometry.
+Every projection is cross-checked with the bounded distance search;
+the cases with lower distances are additionally checked against
+10,001 independently sampled base-parameter offset positions.
+The reported differences are specific to this pinned revision and
+corpus, not a general claim about upstream.
 
 ## Performance comparison
 

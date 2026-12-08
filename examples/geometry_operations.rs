@@ -16,6 +16,16 @@ fn main() -> Result<(), clothoid::Error> {
     println!("Bounds: ({:?}, {:?})", bounds.min(), bounds.max());
     println!("Closest point: {projection:?}");
     println!("Parallel length: {}", parallel.length());
+    let parallel_projection = parallel.project(Point::new(3., 1.))?;
+    println!("Parallel projection: {parallel_projection:?}");
+    println!(
+        "Base parameter: {}",
+        parallel.base_parameter(parallel_projection.s)?
+    );
     println!("Intersections: {:?}", portion.intersections(&crossing)?);
+    println!(
+        "Offset intersections: {:?}",
+        parallel.intersections(&crossing.offset(0.)?)?
+    );
     Ok(())
 }

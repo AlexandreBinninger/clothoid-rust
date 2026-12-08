@@ -153,6 +153,28 @@ int main(int argc, char** argv) {
         curve.eval_ISO(s,d,ox,oy);
         out << ',' << xmin << ',' << ymin << ',' << xmax << ',' << ymax
             << ',' << ps << ',' << px << ',' << py << ',' << dist << ',' << ox << ',' << oy;
+      } else if (type == 'O') {
+        double x0,y0,th,k,dk,l,d,qx,qy;
+        if (!(in >> x0 >> y0 >> th >> k >> dk >> l >> d >> qx >> qy)) return 2;
+        G2lib::ClothoidCurve curve("offset_projection_reference");
+        curve.build(x0,y0,th,k,dk,l);
+        double x,y,s,t,dist,ex,ey;
+        curve.closest_point_ISO(qx,qy,d,x,y,s,t,dist);
+        curve.eval_ISO(s,d,ex,ey);
+        out << ',' << s << ',' << x << ',' << y << ',' << dist
+            << ',' << ex << ',' << ey;
+      } else if (type == 'X') {
+        double x0,y0,th0,k0,dk0,l0,d0,x1,y1,th1,k1,dk1,l1,d1;
+        if (!(in >> x0 >> y0 >> th0 >> k0 >> dk0 >> l0 >> d0
+                 >> x1 >> y1 >> th1 >> k1 >> dk1 >> l1 >> d1)) return 2;
+        G2lib::ClothoidCurve a("offset_intersection_a"), b("offset_intersection_b");
+        a.build(x0,y0,th0,k0,dk0,l0);
+        b.build(x1,y1,th1,k1,dk1,l1);
+        G2lib::IntersectList hits;
+        a.intersect_ISO(d0,b,d1,hits);
+        std::sort(hits.begin(),hits.end());
+        out << ',' << hits.size();
+        for (const auto& hit : hits) out << ',' << hit.first << ',' << hit.second;
       } else if (type == 'B') {
         double x0,y0,th0,x1,y1,th1;
         if (!(in >> x0 >> y0 >> th0 >> x1 >> y1 >> th1)) return 2;

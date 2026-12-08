@@ -6,8 +6,9 @@ Part of the native Rust **port of the original
 research, including work with Paolo Bevilacqua and Francesco Biral,
 is the scientific foundation of this port. Projection and intersection
 now follow the corresponding upstream algorithms for base curves,
-with Rust-native numerical safeguards. Full offset-query and API
-parity remains a goal.
+with Rust-native numerical safeguards. Regular offset queries also
+follow upstream's triangle-based methods; singular offsets and full
+API parity remain goals.
 
 ## Transformations and trimming
 
@@ -117,6 +118,47 @@ Offsets with a cusp or numerically collapsed speed return
 evaluation remains available. Composite offset joins are validated
 for position and tangent. $G^0$ corners and orientation flips require
 separate corner treatments and are not silently connected.
+
+### Querying a regular offset
+
+Both `OffsetCurve` and `CompositeOffsetCurve` expose `project`,
+`distance_to`, `intersections`, `project_with_tolerance` and
+`intersections_with_tolerance`.
+
+```rust
+use clothoid::{Clothoid, Point, Pose};
+
+let base = Clothoid::new(Pose::new(0., 0., 0.1), -0.2, 0.15, 6.).unwrap();
+let parallel = base.offset(0.2).unwrap();
+let projection = parallel.project(Point::new(2., 1.)).unwrap();
+let base_s = parallel.base_parameter(projection.s).unwrap();
+
+let line = Clothoid::segment(Pose::new(3., -2., 1.57), 5.).unwrap();
+let contacts = parallel.intersections(&line.offset(0.).unwrap()).unwrap();
+```
+
+Unlike upstream's ISO methods, which report base parameters, Rust
+returns arc lengths on the **offset itself**. Use `base_parameter`
+to recover a base parameter, and `offset_parameter` for the reverse
+conversion. These methods also support global parameters on composites.
+The reported lateral component is measured along the left normal of
+the offset traversal, including when its tangent reverses. Use a zero
+offset to query against an unshifted clothoid.
+
+For regular offsets the tangent direction differs from the base
+tangent by a constant angle ($0$ or $\pi$). Thus the same inflection
+and heading cuts used by the original bounding-triangle algorithm
+apply. Projection uses an AABB tree over these triangles, followed by
+osculating-circle iteration from the midpoint of each candidate
+subarc, as in upstream's `closest_point_internal`. Intersections
+use the corresponding triangle overlap and Newton algorithm.
+
+The Rust solver works directly in the offset arc length $s_d$ with
+unit tangent and curvature $\kappa_d$. This avoids the signed-speed
+ambiguity in the upstream implementation and also works when
+$1-d\kappa(s)<0$. Exact line and circle offsets retain their analytic
+special cases. The conservative subdivision fallback handles
+ambiguous local iterations, tangencies and boundary minima.
 
 ## Closest-point projection and distance
 
@@ -268,8 +310,9 @@ The segment index is cached and reused across queries, preserving
 global arc-length parameters. Individual curve–curve intersections
 build their triangle indices on demand; unlike the upstream mutable
 curve type, Rust's small `Copy` clothoid does not cache those indices.
-The current specialized intersection path operates on the base curves;
-upstream's offset intersection variants are not yet ported.
+Regular offsets use the same subarc algorithm; their segment and
+triangle indices are currently constructed per query. Singular
+offsets remain outside the regular offset API.
 See [spatial.md](spatial.md) for the
 implementation, API and measured performance on large splines.
 

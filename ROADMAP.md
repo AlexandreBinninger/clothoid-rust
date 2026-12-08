@@ -76,7 +76,7 @@ fixtures should be optional and testing-only.
 - [x] Initial isolated curve/curve intersections, with broad-phase pruning.
 - [x] Upstream geometry and biarc comparison fixtures.
 - [x] Port the upstream specialized base-curve projection and tangent-triangle intersection algorithms.
-- [ ] Port offset-curve projection and intersection variants.
+- [x] Port regular ISO offset projection and intersection variants, including composite offsets.\n- [ ] Extend offset queries to cusps and collapsed segments.
 - [x] Lazily cached, balanced AABB hierarchy for large composite curves.
 - [x] Best-first projection and dual-tree intersection pruning, with performance benchmarks.
 - [x] Subarc-level AABB indexing for individual curve intersections.

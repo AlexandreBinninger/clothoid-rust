@@ -369,3 +369,122 @@ fn upstream_intersection_comparison() {
     assert_eq!(count, 20);
     println!("Intersections: {count} cases, max parameter difference {max_difference:e}");
 }
+
+#[test]
+fn upstream_offset_projection_comparison() {
+    use clothoid::Point;
+    let mut count = 0;
+    let mut matching = 0;
+    let mut largest_improvement = 0.0_f64;
+    let mut largest_matching_error = 0.0_f64;
+    for line in include_str!("data/upstream_offset_projection.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        assert_eq!(v[9], "ok");
+        let base = Clothoid::new(
+            Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+            f(&v, 3),
+            f(&v, 4),
+            f(&v, 5),
+        )
+        .unwrap();
+        let offset = base.offset(f(&v, 6)).unwrap();
+        let q = Point::new(f(&v, 7), f(&v, 8));
+        let p = offset.project(q).unwrap();
+        let scale = offset.length().max(base.length()).max(1.);
+        let evaluated = offset
+            .position_at(offset.offset_parameter(f(&v, 10)).unwrap())
+            .unwrap();
+        let eval_error = (evaluated.x - f(&v, 14)).hypot(evaluated.y - f(&v, 15));
+        assert!(eval_error < 1e-10 * scale);
+        // Upstream's returned x/y and s can be inconsistent after
+        // clamping or reaching its iterations limit. Compare the actual
+        // curve point at its returned base parameter, not stale x/y.
+        let cpp_distance = (q.x - evaluated.x).hypot(q.y - evaluated.y);
+        let verified = offset.project_with_tolerance(q, 1e-11 * scale).unwrap();
+        assert!(
+            (p.distance - verified.distance).abs() < 1e-9 * scale,
+            "{v:?}: {p:?} vs {verified:?}"
+        );
+        assert!(
+            p.distance <= cpp_distance + 1e-8 * scale,
+            "{v:?}: {p:?} vs {cpp_distance}"
+        );
+        let delta = cpp_distance - p.distance;
+        if delta.abs() < 1e-8 * scale {
+            matching += 1;
+            largest_matching_error = largest_matching_error.max(delta.abs());
+        } else {
+            largest_improvement = largest_improvement.max(delta);
+            // Independent dense sampling confirms the lower distance
+            // instead of treating the upstream candidate as ground truth.
+            let dense = (0..=10_000)
+                .map(|j| {
+                    let x = base
+                        .offset_position_at(base.length() * j as f64 / 10_000., offset.distance())
+                        .unwrap();
+                    (q.x - x.x).hypot(q.y - x.y)
+                })
+                .fold(f64::INFINITY, f64::min);
+            assert!(p.distance <= dense + 1e-9 * scale);
+            assert!(dense - p.distance < 1e-5 * scale);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 32);
+    println!(
+        "Offset projection: {matching}/{count} agree at distance tolerance, max matching error {largest_matching_error:e}; largest distance decrease {largest_improvement:e}"
+    );
+}
+
+#[test]
+fn upstream_offset_intersection_comparison() {
+    let mut count = 0;
+    let mut contacts = 0;
+    let mut max_difference = 0.0_f64;
+    for line in include_str!("data/upstream_offset_intersections.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        assert_eq!(v[14], "ok");
+        let build = |i| {
+            Clothoid::new(
+                Pose::new(f(&v, i), f(&v, i + 1), f(&v, i + 2)),
+                f(&v, i + 3),
+                f(&v, i + 4),
+                f(&v, i + 5),
+            )
+            .unwrap()
+            .offset(f(&v, i + 6))
+            .unwrap()
+        };
+        let (a, b) = (build(0), build(7));
+        let hits = a.intersections(&b).unwrap();
+        assert_eq!(
+            hits.len(),
+            v[15].parse::<usize>().unwrap(),
+            "{v:?}, {hits:?}"
+        );
+        if !v[16].is_empty() {
+            for (hit, pair) in hits.iter().zip(v[16].split(';')) {
+                let (s, t) = pair.split_once(':').unwrap();
+                let error = (a.base_parameter(hit.s).unwrap() - s.parse::<f64>().unwrap())
+                    .abs()
+                    .max(
+                        (b.base_parameter(hit.other_s).unwrap() - t.parse::<f64>().unwrap()).abs(),
+                    );
+                max_difference = max_difference.max(error);
+                assert!(error < 1e-8, "{v:?}, {hit:?}, {error}");
+                contacts += 1;
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, 16);
+    println!(
+        "Offset intersections: {count} cases, {contacts} contacts, max base-parameter discrepancy {max_difference:e}"
+    );
+}

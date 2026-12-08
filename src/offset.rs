@@ -4,7 +4,8 @@
 use crate::{
     ArcLengthCurve, BoundingBox, Clothoid, CompositeCurve, CurveSample, Error, Point, Pose,
     fit::relative_angle,
-    geometry::{bounds_with, linear_speed_inverse, reduced_heading},
+    geometry::{bounds_with, linear_speed_inverse, phase_rounding_margin, reduced_heading},
+    query::QueryArc,
 };
 
 /// A regular parallel of a clothoid, parameterized by its own arc length.
@@ -109,6 +110,40 @@ impl OffsetCurve {
         Ok(self.base.length() * t)
     }
 
+    /// Map a base clothoid arc length to this regular parallel's arc length.
+    pub fn offset_parameter(&self, base_s: f64) -> Result<f64, Error> {
+        let k = self.base.curvature_at(base_s)?;
+        if base_s == 0. {
+            return Ok(0.);
+        }
+        if base_s == self.base.length() {
+            return Ok(self.length);
+        }
+        let q = (-self.distance).mul_add(k, 1.);
+        let s = (0.5 * self.q0.abs() + 0.5 * q.abs()) * base_s;
+        if !s.is_finite() {
+            return Err(Error::NumericalRange);
+        }
+        Ok(s.min(self.length))
+    }
+
+    // Only lines, circles and zero-offset curves are themselves clothoids.
+    pub(crate) fn equivalent_clothoid(&self) -> Result<Option<Clothoid>, Error> {
+        if self.distance == 0. {
+            return Ok(Some(self.base));
+        }
+        if self.base.curvature_rate() != 0. {
+            return Ok(None);
+        }
+        let start = self.sample(0.)?;
+        Ok(Some(Clothoid::new(
+            start.pose,
+            start.curvature,
+            0.,
+            self.length,
+        )?))
+    }
+
     pub fn position_at(&self, s: f64) -> Result<Point, Error> {
         self.base
             .offset_position_at(self.base_parameter(s)?, self.distance)
@@ -159,6 +194,36 @@ impl ArcLengthCurve for OffsetCurve {
     fn position_at(&self, s: f64) -> Result<Point, Error> {
         self.position_at(s)
     }
+    fn curvature_at(&self, s: f64) -> Result<f64, Error> {
+        let k = self.base.curvature_at(self.base_parameter(s)?)?;
+        let speed = (-self.distance).mul_add(k, 1.).abs();
+        let curv = k / speed;
+        if curv.is_finite() {
+            Ok(curv)
+        } else {
+            Err(Error::NumericalRange)
+        }
+    }
+}
+
+impl QueryArc for OffsetCurve {
+    fn query_heading(&self, s: f64) -> Result<f64, Error> {
+        let heading = reduced_heading(&self.base, self.base_parameter(s)?)?;
+        Ok(if self.q0 > 0. {
+            heading
+        } else {
+            heading + std::f64::consts::PI
+        })
+    }
+    fn query_margin(&self) -> f64 {
+        phase_rounding_margin(&self.base) + 64. * f64::EPSILON * self.distance.abs()
+    }
+    fn base_geometry(&self) -> &Clothoid {
+        &self.base
+    }
+    fn parameter_at_base(&self, s: f64) -> Result<f64, Error> {
+        self.offset_parameter(s)
+    }
 }
 
 /// A regular parallel of a G¹/G² clothoid list, parameterized by its own
@@ -167,6 +232,7 @@ impl ArcLengthCurve for OffsetCurve {
 pub struct CompositeOffsetCurve {
     segments: Vec<OffsetCurve>,
     ends: Vec<f64>,
+    base_ends: Vec<f64>,
 }
 
 impl CompositeCurve {
@@ -214,7 +280,11 @@ impl CompositeOffsetCurve {
             total = next;
             ends.push(total);
         }
-        Ok(Self { segments, ends })
+        Ok(Self {
+            segments,
+            ends,
+            base_ends: base.segment_ends().to_vec(),
+        })
     }
 
     pub fn segments(&self) -> &[OffsetCurve] {
@@ -242,6 +312,43 @@ impl CompositeOffsetCurve {
             (s - begin).min(self.segments[i].length())
         };
         Ok((i, local))
+    }
+
+    /// Convert global offset arc length to global base arc length.
+    pub fn base_parameter(&self, s: f64) -> Result<f64, Error> {
+        let (i, local) = self.locate(s)?;
+        if local == self.segments[i].length() {
+            return Ok(self.base_ends[i]);
+        }
+        let begin = if i == 0 { 0. } else { self.base_ends[i - 1] };
+        Ok(begin + self.segments[i].base_parameter(local)?)
+    }
+
+    /// Convert global base arc length to global offset arc length.
+    pub fn offset_parameter(&self, s: f64) -> Result<f64, Error> {
+        if !s.is_finite() {
+            return Err(Error::NonFiniteInput);
+        }
+        let base_length = self.base_ends[self.base_ends.len() - 1];
+        if s < 0. || s > base_length {
+            return Err(Error::ParameterOutOfRange);
+        }
+        let i = self.base_ends.partition_point(|&end| end < s);
+        if s == self.base_ends[i] {
+            return Ok(self.ends[i]);
+        }
+        let begin = if i == 0 { 0. } else { self.base_ends[i - 1] };
+        let local = (s - begin).min(self.segments[i].base().length());
+        Ok(self.global_parameter(i, self.segments[i].offset_parameter(local)?))
+    }
+
+    pub(crate) fn global_parameter(&self, index: usize, local: f64) -> f64 {
+        if local == self.segments[index].length() {
+            self.ends[index]
+        } else {
+            let begin = if index == 0 { 0. } else { self.ends[index - 1] };
+            begin + local
+        }
     }
 
     pub fn sample(&self, s: f64) -> Result<CurveSample, Error> {

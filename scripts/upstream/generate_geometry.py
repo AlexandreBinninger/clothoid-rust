@@ -43,6 +43,35 @@ def cases():
         ]:
             yield "I", [0, 0, 0.2, k, dk, length, x, y, th, kk, dd, ll]
 
+    # Regular ISO offsets. Include negative speed (the offset tangent is
+    # reversed), inflections, arcs, and both signs of offset distance.
+    for curve, offset in [
+        ((0, 0, 0.2, 0., 0., 4.), 0.5),
+        ((1, 0, 0.3, 0.5, 0., 4.), -0.4),
+        ((1, 0, 0.3, 0.5, 0., 4.), 3.),
+        ((0, 0, 0.3, -0.2, 0.15, 7.), 0.3),
+        ((0, 0, 0.3, -0.2, 0.15, 7.), -0.4),
+        ((0.2, -0.1, 0.3, 1., 0.2, 5.), 1.5),
+        ((0.2, -0.1, 0.3, -1., -0.2, 5.), -1.5),
+        ((0.3, -0.25, 0.7, -1.4, 0.7, 15.), -0.2),
+    ]:
+        for x, y in [(0.4, 0.8), (2., 1.), (-1., 3.), (5., -1.)]:
+            yield "O", list(curve) + [offset, x, y]
+
+    for a, d in [
+        ((0,0,0.2,-0.2,0.3,5), 0.25),
+        ((0,0,0.2,-0.2,0.3,5), -0.3),
+        ((0,0,0.2,1.,0.2,5), 1.5),
+        ((0,0,0.2,-1.,-0.2,5), -1.5),
+    ]:
+        for b, e in [
+            ((0.3,-0.9,1.4,-0.2,0.15,5), 0.2),
+            ((-0.7,0.4,0.2,0.6,-0.2,6), -0.3),
+            ((0.2,0.6,-0.8,-1.,0.4,7), 0.),
+            ((3.,3.,0.2,0.5,0.2,4), 0.1),
+        ]:
+            yield "X", list(a) + [d] + list(b) + [e]
+
 
 def main(runner):
     rows = list(cases())
@@ -62,6 +91,10 @@ def main(runner):
               ["xmin","ymin","xmax","ymax","projection_s","projection_x","projection_y","distance","offset_x","offset_y"]),
         "B": ("upstream_biarc.csv", ["x0","y0","theta0","x1","y1","theta1"],
               ["length","length0","length1","kappa0","kappa1"]),
+        "O": ("upstream_offset_projection.csv", ["x0","y0","theta","k","dk","length","offset","qx","qy"],
+              ["base_s","projection_x","projection_y","distance","evaluated_x","evaluated_y"]),
+        "X": ("upstream_offset_intersections.csv", ["x0","y0","theta0","k0","dk0","length0","offset0","x1","y1","theta1","k1","dk1","length1","offset1"],
+              ["count","parameter_pairs"]),
         "I": ("upstream_intersections.csv", ["x0","y0","theta0","k0","dk0","length0","x1","y1","theta1","k1","dk1","length1"],
               ["count","parameter_pairs"]),
     }
@@ -78,7 +111,7 @@ def main(runner):
                 if out[0]!="ok":
                     failed+=1
                     out=["error"]+[""]*len(cols)
-                elif kind=="I":
+                elif kind in ("I", "X"):
                     out=out[:2]+[";".join(f"{s}:{t}" for s,t in zip(out[2::2],out[3::2]))]
                 writer.writerow(row+out)
                 count+=1

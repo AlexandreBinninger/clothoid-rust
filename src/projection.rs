@@ -11,11 +11,12 @@
 //! bounded geometric refinement.
 
 use crate::{
-    Clothoid, CompositeCurve, Error, Point,
+    AabbTree, Clothoid, CompositeCurve, CompositeOffsetCurve, Error, OffsetCurve, Point,
+    bounding_triangle::subarcs,
     geometry::reduced_heading,
     query::{
-        Interval, MAX_QUERY_NODES, check_tolerance, chord_parameter, default_tolerance, diff,
-        distance, dot,
+        Interval, MAX_QUERY_NODES, QueryArc, check_tolerance, chord_parameter, default_tolerance,
+        diff, distance, dot,
     },
 };
 use std::{
@@ -44,7 +45,7 @@ struct Candidate {
 }
 
 impl Candidate {
-    fn new(curve: &Clothoid, s: f64, query: Point) -> Result<Self, Error> {
+    fn new(curve: &impl QueryArc, s: f64, query: Point) -> Result<Self, Error> {
         let p = curve.position_at(s)?;
         let d = distance(query, p);
         if !d.is_finite() {
@@ -152,53 +153,13 @@ impl Clothoid {
             }
         }
         let root = Interval::new(self, 0., l)?;
-        // Avoid claiming accuracy finer than the arithmetic resolution of
-        // the coordinates or distance. The rounding allowance is explicit.
-        let tol = tolerance.max(
-            root.bounds
-                .rounding_margin(l.max(best.d).max(query.x.abs()).max(query.y.abs()))
-                * 4.,
-        );
-        let mut queue = BinaryHeap::new();
-        for (a, b) in windows.unwrap_or_else(|| vec![(0., l)]) {
-            let interval = Interval::new(self, a, b)?;
-            best = best.better(Candidate::new(self, a, query)?);
-            best = best.better(Candidate::new(self, b, query)?);
-            best = improve(self, &interval, query, best)?;
-            let lower = interval.point_lower_bound(query);
-            if lower < best.d - tol {
-                queue.push(Node { interval, lower });
-            }
-        }
-        let mut count = 0;
-        while let Some(node) = queue.pop() {
-            if node.lower >= best.d - tol {
-                break;
-            }
-            if count >= MAX_QUERY_NODES {
-                return Err(Error::QueryLimit);
-            }
-            count += 1;
-            let (left, right) = node.interval.split(self)?;
-            for interval in [left, right] {
-                let lower = interval.point_lower_bound(query);
-                if lower >= best.d - tol {
-                    continue;
-                }
-                best = improve(self, &interval, query, best)?;
-                if lower < best.d - tol {
-                    queue.push(Node { interval, lower });
-                }
-            }
-        }
-        // Refine within the entire domain where the local stationary
-        // equation is well-conditioned, but never worsen the distance.
-        let refined = refine(self, query, best, 0., l)?;
-        // At an exact distance tie prefer the refined stationary parameter
-        // (rather than a slightly earlier, less stationary sample).
-        if refined.d <= best.d {
-            best = refined;
-        }
+        let tol = projection_tolerance(self, &root, query, best, tolerance);
+        let intervals = windows
+            .unwrap_or_else(|| vec![(0., l)])
+            .into_iter()
+            .map(|(a, b)| Interval::new(self, a, b))
+            .collect::<Result<Vec<_>, _>>()?;
+        best = bounded_candidate(self, query, best, tol, intervals)?;
         finish(self, best, query)
     }
 
@@ -207,8 +168,69 @@ impl Clothoid {
     }
 }
 
-fn finish(curve: &Clothoid, best: Candidate, query: Point) -> Result<Projection, Error> {
-    let (sin, cos) = reduced_heading(curve, best.s)?.sin_cos();
+fn projection_tolerance(
+    curve: &impl QueryArc,
+    root: &Interval,
+    query: Point,
+    best: Candidate,
+    tolerance: f64,
+) -> f64 {
+    tolerance.max(
+        root.bounds.rounding_margin(
+            curve
+                .length()
+                .max(best.d)
+                .max(query.x.abs())
+                .max(query.y.abs()),
+        ) * 4.,
+    )
+}
+
+fn bounded_candidate(
+    curve: &impl QueryArc,
+    query: Point,
+    mut best: Candidate,
+    tol: f64,
+    intervals: impl IntoIterator<Item = Interval>,
+) -> Result<Candidate, Error> {
+    let mut queue = BinaryHeap::new();
+    for interval in intervals {
+        best = best.better(Candidate::new(curve, interval.a, query)?);
+        best = best.better(Candidate::new(curve, interval.b, query)?);
+        best = improve(curve, &interval, query, best)?;
+        let lower = interval.point_lower_bound(query);
+        if lower < best.d - tol {
+            queue.push(Node { interval, lower });
+        }
+    }
+    let mut count = 0;
+    while let Some(node) = queue.pop() {
+        if node.lower >= best.d - tol {
+            break;
+        }
+        if count >= MAX_QUERY_NODES {
+            return Err(Error::QueryLimit);
+        }
+        count += 1;
+        let (left, right) = node.interval.split(curve)?;
+        for interval in [left, right] {
+            let lower = interval.point_lower_bound(query);
+            if lower >= best.d - tol {
+                continue;
+            }
+            best = improve(curve, &interval, query, best)?;
+            if lower < best.d - tol {
+                queue.push(Node { interval, lower });
+            }
+        }
+    }
+    // Refine the selected stationary parameter without worsening distance.
+    let refined = refine(curve, query, best, 0., curve.length())?;
+    Ok(if refined.d <= best.d { refined } else { best })
+}
+
+fn finish(curve: &impl QueryArc, best: Candidate, query: Point) -> Result<Projection, Error> {
+    let (sin, cos) = curve.query_heading(best.s)?.sin_cos();
     let lateral = dot(diff(query, best.p), Point::new(-sin, cos));
     if !lateral.is_finite() {
         return Err(Error::NumericalRange);
@@ -269,11 +291,11 @@ fn circle_step(tangent: f64, normal: f64, k: f64) -> f64 {
 }
 
 fn local_components(
-    curve: &Clothoid,
+    curve: &impl QueryArc,
     query: Point,
     c: Candidate,
 ) -> Result<(f64, f64, f64), Error> {
-    let (sin, cos) = reduced_heading(curve, c.s)?.sin_cos();
+    let (sin, cos) = curve.query_heading(c.s)?.sin_cos();
     let r = diff(c.p, query);
     Ok((
         dot(r, Point::new(cos, sin)),
@@ -284,7 +306,7 @@ fn local_components(
 
 // Upstream's QC2 / standard3 iteration, restricted to a single turn.
 fn circle_iter(
-    curve: &Clothoid,
+    curve: &impl QueryArc,
     query: Point,
     mut c: Candidate,
     a: f64,
@@ -327,7 +349,7 @@ fn circle_iter(
 
 // Endpoint derivative tests and midpoint fallback from QC1 / standard2.
 fn project_window(
-    curve: &Clothoid,
+    curve: &impl QueryArc,
     query: Point,
     a: f64,
     b: f64,
@@ -360,7 +382,7 @@ fn project_window(
 }
 
 fn improve(
-    curve: &Clothoid,
+    curve: &impl QueryArc,
     interval: &Interval,
     query: Point,
     best: Candidate,
@@ -378,14 +400,14 @@ fn improve(
 /// Osculating-circle refinement of the orthogonality condition, constrained to an
 /// interval and accepted only when distance does not increase.
 fn refine(
-    curve: &Clothoid,
+    curve: &impl QueryArc,
     query: Point,
     mut c: Candidate,
     a: f64,
     b: f64,
 ) -> Result<Candidate, Error> {
     for _ in 0..12 {
-        let (sin, cos) = reduced_heading(curve, c.s)?.sin_cos();
+        let (sin, cos) = curve.query_heading(c.s)?.sin_cos();
         let residual = diff(c.p, query);
         let f = dot(residual, Point::new(cos, sin));
         let df = 1. + curve.curvature_at(c.s)? * dot(residual, Point::new(-sin, cos));
@@ -464,5 +486,133 @@ impl CompositeCurve {
     }
     pub fn distance_to(&self, point: Point) -> Result<f64, Error> {
         Ok(self.project(point)?.distance)
+    }
+}
+
+impl OffsetCurve {
+    /// Nearest point on the regular offset. The result uses offset arc
+    /// length and the normal of the offset traversal, not base arc length.
+    pub fn project(&self, point: Point) -> Result<Projection, Error> {
+        self.project_impl(point, default_tolerance(self.length()), false)
+    }
+
+    /// Verify the closest distance to the regular offset with an absolute
+    /// spatial tolerance, subject to floating-point rounding.
+    pub fn project_with_tolerance(
+        &self,
+        point: Point,
+        tolerance: f64,
+    ) -> Result<Projection, Error> {
+        self.project_impl(point, tolerance, true)
+    }
+
+    pub fn distance_to(&self, point: Point) -> Result<f64, Error> {
+        Ok(self.project(point)?.distance)
+    }
+
+    fn project_impl(
+        &self,
+        query: Point,
+        tolerance: f64,
+        verify: bool,
+    ) -> Result<Projection, Error> {
+        if !query.is_finite() {
+            return Err(Error::NonFiniteInput);
+        }
+        check_tolerance(tolerance)?;
+        if let Some(c) = self.equivalent_clothoid()? {
+            let p = c.project_impl(query, tolerance, verify)?;
+            return finish(self, Candidate::new(self, p.s, query)?, query);
+        }
+        let mut best =
+            Candidate::new(self, 0., query)?.better(Candidate::new(self, self.length(), query)?);
+        if self.length() == 0. {
+            return finish(self, best, query);
+        }
+        let root = Interval::new(self, 0., self.length())?;
+        let tol = projection_tolerance(self, &root, query, best, tolerance);
+        // Offset closest_point_internal in upstream Clothoid.cc:
+        // bound by tangent triangles, then osculating-circle iteration
+        // beginning at the midpoint of each candidate subarc.
+        if let Some(arcs) = subarcs(self)? {
+            let tree = AabbTree::from_boxes(&arcs.iter().map(|a| a.bounds).collect::<Vec<_>>());
+            let eps = tolerance
+                .min(1e-12 * self.length())
+                .max(8. * f64::EPSILON * self.length());
+            tree.visit_nearest(query, |i, _| {
+                let arc = arcs[i];
+                if arc.point_lower_bound(query) >= best.d - tol {
+                    return Ok(best.d);
+                }
+                let interval = arc.interval;
+                best = best
+                    .better(Candidate::new(self, interval.a, query)?)
+                    .better(Candidate::new(self, interval.b, query)?);
+                let seed = Candidate::new(self, interval.midpoint(), query)?;
+                if let Some(candidate) =
+                    circle_iter(self, query, seed, interval.a, interval.b, eps)?
+                {
+                    best = best.better(candidate);
+                    if !verify {
+                        return Ok(best.d);
+                    }
+                }
+                // Boundary minima and difficult iterations fall back to
+                // the conservative distance search.
+                best = bounded_candidate(self, query, best, tol, [interval])?;
+                Ok(best.d)
+            })?;
+        } else {
+            best = bounded_candidate(self, query, best, tol, [root])?;
+        }
+        finish(self, best, query)
+    }
+}
+
+impl CompositeOffsetCurve {
+    pub fn project(&self, point: Point) -> Result<Projection, Error> {
+        self.project_impl(point, default_tolerance(self.length()), false)
+    }
+
+    pub fn project_with_tolerance(
+        &self,
+        point: Point,
+        tolerance: f64,
+    ) -> Result<Projection, Error> {
+        self.project_impl(point, tolerance, true)
+    }
+
+    pub fn distance_to(&self, point: Point) -> Result<f64, Error> {
+        Ok(self.project(point)?.distance)
+    }
+
+    fn project_impl(
+        &self,
+        point: Point,
+        tolerance: f64,
+        verify: bool,
+    ) -> Result<Projection, Error> {
+        if !point.is_finite() {
+            return Err(Error::NonFiniteInput);
+        }
+        check_tolerance(tolerance)?;
+        let boxes = self
+            .segments()
+            .iter()
+            .map(OffsetCurve::bounding_box)
+            .collect::<Result<Vec<_>, _>>()?;
+        let tree = AabbTree::from_boxes(&boxes);
+        let mut best: Option<Projection> = None;
+        tree.visit_nearest(point, |i, _| {
+            let mut p = self.segments()[i].project_impl(point, tolerance, verify)?;
+            p.s = self.global_parameter(i, p.s);
+            if best
+                .is_none_or(|b| p.distance < b.distance || (p.distance == b.distance && p.s < b.s))
+            {
+                best = Some(p);
+            }
+            Ok(best.map_or(f64::INFINITY, |p| p.distance))
+        })?;
+        best.ok_or(Error::EmptyCurve)
     }
 }

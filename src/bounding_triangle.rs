@@ -7,9 +7,12 @@
 //! between splines of clothoids (2020), DOI 10.1016/j.matcom.2019.10.001.
 
 use crate::{
-    BoundingBox, Clothoid, Error, Point,
-    geometry::{linear_speed_inverse, phase_rounding_margin, reduced_heading},
-    query::{Interval, MAX_QUERY_NODES, cross, diff, dot},
+    BoundingBox, Error, Point,
+    geometry::linear_speed_inverse,
+    query::{
+        Interval, MAX_QUERY_NODES, QueryArc, chord_parameter, chord_point, cross, diff, distance,
+        dot,
+    },
 };
 use std::f64::consts::PI;
 
@@ -24,7 +27,7 @@ pub(crate) struct Subarc {
 }
 
 impl Subarc {
-    fn new(curve: &Clothoid, a: f64, b: f64) -> Result<Self, Error> {
+    fn new(curve: &impl QueryArc, a: f64, b: f64) -> Result<Self, Error> {
         let interval = Interval::new(curve, a, b)?;
         let mut subarc = Self {
             interval,
@@ -32,8 +35,8 @@ impl Subarc {
             vertices: None,
             padding: 0.,
         };
-        let (s0, c0) = reduced_heading(curve, a)?.sin_cos();
-        let (s1, c1) = reduced_heading(curve, b)?.sin_cos();
+        let (s0, c0) = curve.query_heading(a)?.sin_cos();
+        let (s1, c1) = curve.query_heading(b)?.sin_cos();
         let u = Point::new(c0, s0);
         let v = Point::new(c1, s1);
         let determinant = cross(u, v);
@@ -55,12 +58,45 @@ impl Subarc {
         bounds.include(vertex);
         // The tangent intersection amplifies endpoint roundoff by at
         // most 1/sin(1 degree); include a conservative allowance.
-        let padding =
-            128. * (bounds.rounding_margin(curve.length()) + phase_rounding_margin(curve));
+        let padding = 128. * (bounds.rounding_margin(curve.length()) + curve.query_margin());
         subarc.vertices = Some([interval.p, vertex, interval.q]);
         subarc.padding = padding;
         subarc.bounds = bounds.padded(padding);
         Ok(subarc)
+    }
+
+    /// Lower bound for point-to-subarc distance using its padded triangle.
+    pub fn point_lower_bound(self, query: Point) -> f64 {
+        let chord_bound = self.interval.point_lower_bound(query);
+        let Some(vertices) = self.vertices else {
+            return chord_bound;
+        };
+        let orientation = cross(
+            diff(vertices[1], vertices[0]),
+            diff(vertices[2], vertices[0]),
+        );
+        if orientation == 0. || !orientation.is_finite() {
+            return chord_bound;
+        }
+        let mut inside = true;
+        let mut min_edge = f64::INFINITY;
+        for i in 0..3 {
+            let a = vertices[i];
+            let b = vertices[(i + 1) % 3];
+            if orientation.signum() * cross(diff(b, a), diff(query, a)) < 0. {
+                inside = false;
+            }
+            min_edge = min_edge.min(distance(
+                query,
+                chord_point(a, b, chord_parameter(query, a, b)),
+            ));
+        }
+        let triangle_bound = if inside {
+            0.
+        } else {
+            (min_edge - self.padding).max(0.)
+        };
+        chord_bound.max(triangle_bound)
     }
 
     /// Separating-axis test, including the numerical padding of both
@@ -97,9 +133,12 @@ impl Subarc {
 /// into intervals with a heading change of at most ten degrees.
 /// Unlike the upstream step estimate, invert the linear-curvature
 /// integral directly so the requested angle bound is respected.
-pub(crate) fn subarcs(curve: &Clothoid) -> Result<Option<Vec<Subarc>>, Error> {
-    let l = curve.length();
-    let flex = -curve.initial_curvature() / curve.curvature_rate();
+pub(crate) fn subarcs(curve: &impl QueryArc) -> Result<Option<Vec<Subarc>>, Error> {
+    // The regular offset tangent differs from the base tangent by a
+    // constant 0 or pi, so the base heading cuts apply to both curves.
+    let base = curve.base_geometry();
+    let l = base.length();
+    let flex = -base.initial_curvature() / base.curvature_rate();
     let cuts = if flex > 0. && flex < l {
         [0., flex, l]
     } else {
@@ -111,8 +150,8 @@ pub(crate) fn subarcs(curve: &Clothoid) -> Result<Option<Vec<Subarc>>, Error> {
         if a == b {
             continue;
         }
-        let k0 = curve.curvature_at(a)?.abs();
-        let k1 = curve.curvature_at(b)?.abs();
+        let k0 = base.curvature_at(a)?.abs();
+        let k1 = base.curvature_at(b)?.abs();
         let turn = (0.5 * k0 + 0.5 * k1) * (b - a);
         let n = (turn / MAX_ANGLE).ceil().max(1.);
         if !n.is_finite() || n > (MAX_QUERY_NODES - arcs.len()) as f64 {
@@ -130,12 +169,17 @@ pub(crate) fn subarcs(curve: &Clothoid) -> Result<Option<Vec<Subarc>>, Error> {
             if end <= start {
                 return Ok(None);
             }
-            arcs.push(Subarc::new(curve, start, end)?);
+            let lo = curve.parameter_at_base(start)?;
+            let hi = curve.parameter_at_base(end)?;
+            if hi <= lo {
+                return Ok(None);
+            }
+            arcs.push(Subarc::new(curve, lo, hi)?);
             start = end;
         }
     }
     if arcs.is_empty() {
-        arcs.push(Subarc::new(curve, 0., l)?);
+        arcs.push(Subarc::new(curve, 0., curve.length())?);
     }
     Ok(Some(arcs))
 }
@@ -143,7 +187,7 @@ pub(crate) fn subarcs(curve: &Clothoid) -> Result<Option<Vec<Subarc>>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Pose;
+    use crate::{Clothoid, Pose};
 
     #[test]
     fn tangent_triangles_enclose_sampled_subarcs() {
@@ -154,33 +198,46 @@ mod tests {
             (1e-8, 1e-9, 1.),
         ] {
             let c = Clothoid::new(Pose::new(0.3, -0.5, 0.2), k, dk, length).unwrap();
-            let arcs = subarcs(&c).unwrap().unwrap();
-            assert_eq!(arcs[0].interval.a, 0.);
-            assert_eq!(arcs.last().unwrap().interval.b, length);
-            for arc in arcs {
-                for i in 0..=20 {
-                    let s = if i == 20 {
-                        arc.interval.b
-                    } else {
-                        arc.interval.a + arc.interval.length() * i as f64 / 20.
-                    };
-                    let p = c.position_at(s).unwrap();
-                    assert!(arc.bounds.contains(p), "{s}: {p:?}");
-                    if let Some(vertices) = arc.vertices {
-                        // Every sampled point is on the interior side of
-                        // each edge, within the construction's padding.
-                        let orientation = cross(
-                            diff(vertices[1], vertices[0]),
-                            diff(vertices[2], vertices[0]),
-                        )
-                        .signum();
-                        for j in 0..3 {
-                            let edge = diff(vertices[(j + 1) % 3], vertices[j]);
-                            assert!(
-                                orientation * cross(edge, diff(p, vertices[j]))
-                                    >= -arc.padding * edge.x.hypot(edge.y)
-                            );
-                        }
+            check(&c);
+        }
+        for (k, dk, length, d) in [
+            (-0.2, 0.3, 5., 0.3),
+            (0.6, 0.15, 3., 2.),
+            (-0.6, -0.15, 3., -2.),
+        ] {
+            let c = Clothoid::new(Pose::new(0.3, -0.5, 0.2), k, dk, length).unwrap();
+            check(&c.offset(d).unwrap());
+        }
+    }
+
+    fn check(c: &impl QueryArc) {
+        let arcs = subarcs(c).unwrap().unwrap();
+        assert_eq!(arcs[0].interval.a, 0.);
+        assert_eq!(arcs.last().unwrap().interval.b, c.length());
+        for arc in arcs {
+            for i in 0..=20 {
+                let s = if i == 20 {
+                    arc.interval.b
+                } else {
+                    arc.interval.a + arc.interval.length() * i as f64 / 20.
+                };
+                let p = c.position_at(s).unwrap();
+                assert!(arc.bounds.contains(p), "{s}: {p:?}");
+                assert!(arc.point_lower_bound(p) <= 1e-12 * c.length().max(1.));
+                if let Some(vertices) = arc.vertices {
+                    // Every sampled point is on the interior side of
+                    // each edge, within the construction's padding.
+                    let orientation = cross(
+                        diff(vertices[1], vertices[0]),
+                        diff(vertices[2], vertices[0]),
+                    )
+                    .signum();
+                    for j in 0..3 {
+                        let edge = diff(vertices[(j + 1) % 3], vertices[j]);
+                        assert!(
+                            orientation * cross(edge, diff(p, vertices[j]))
+                                >= -arc.padding * edge.x.hypot(edge.y)
+                        );
                     }
                 }
             }
