@@ -28,6 +28,8 @@
 //! - [On the G² Hermite interpolation problem with clothoids (2018)](https://doi.org/10.1016/j.cam.2018.03.029).
 //! - [Interpolating clothoid splines with curvature continuity (2018)](https://doi.org/10.1002/mma.4700).
 //!
+//! - [Piazza, Bertolazzi and Frego, three-point Dubins optimization (2024)](https://doi.org/10.3390/a17080350).
+//!
 //! The [full bibliography and acknowledgements](https://github.com/AlexandreBinninger/clothoid-rust)
 //! are available in the repository.
 
@@ -39,6 +41,7 @@ mod biarc;
 mod bounding_triangle;
 mod composite;
 mod curve;
+mod dubins;
 mod fit;
 pub mod fresnel;
 mod g2;
@@ -47,6 +50,7 @@ mod g2_upstream;
 mod geometry;
 mod intersection;
 mod offset;
+mod polyline;
 mod projection;
 mod projection_windows;
 mod query;
@@ -57,12 +61,14 @@ pub use arc_length::ArcLengthCurve;
 pub use biarc::{Biarc, BiarcObjective, BiarcSpline};
 pub use composite::{CompositeCurve, Continuity};
 pub use curve::{Clothoid, CurveSample, Point, Pose};
+pub use dubins::{Dubins, Dubins3p, DubinsType};
 pub use g2::{G2Curve, fit_g2};
 pub use g2_alternatives::{fit_g2_clc, fit_g2_two_arc};
 pub use g2_upstream::{fit_g2_fixed_lengths, fit_g2_with_angle_limits};
 pub use geometry::BoundingBox;
 pub use intersection::Intersection;
 pub use offset::{CompositeOffsetCurve, OffsetCurve};
+pub use polyline::PolyLine;
 pub use projection::Projection;
 pub use spline::{ClothoidSpline, SplineBoundary, SplineMethod, SplineObjective};
 
@@ -91,6 +97,8 @@ pub enum Error {
     DiscontinuousJoin { index: usize },
     /// Too few points for the requested spline boundary condition.
     InsufficientPoints,
+    /// A maximum absolute curvature must be strictly positive.
+    InvalidCurvatureBound,
     /// A uniform scale factor must be strictly positive.
     InvalidScale,
     /// Invalid bounding box or expansion margin.
@@ -125,6 +133,7 @@ impl std::fmt::Display for Error {
             Self::NoConvergence => "fitting did not converge to a valid solution",
             Self::EmptyCurve => "a composite curve needs at least one segment",
             Self::InsufficientPoints => "not enough points for the spline boundary condition",
+            Self::InvalidCurvatureBound => "maximum curvature must be strictly positive",
             Self::InvalidScale => "scale factor must be strictly positive",
             Self::InvalidBounds => "invalid bounds or expansion margin",
             Self::SingularOffset => "parallel curve has a cusp or collapses",

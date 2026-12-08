@@ -28,6 +28,7 @@ python3 scripts/upstream/generate.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_splines.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_geometry.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_singular_offsets.py /tmp/clothoid-upstream-build/reference
+python3 scripts/upstream/generate_path_families.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_biarc_splines.py /tmp/clothoid-upstream-build/reference
 cargo test --test upstream -- --nocapture
 ```
@@ -262,6 +263,33 @@ multi-turn circle, one-sided tangent reversal, arc-length inversion,
 and bounding-box containment. These are results for the pinned
 corpus, not a claim of exact upstream solver behavior at all
 singularities.
+
+### Dubins paths and polylines
+
+- All 83 two-point Dubins fits select the same family as the pinned
+  C++ implementation, with all six families represented. The largest
+  absolute length (total or individual arc) difference is
+  $3.56\times10^{-15}$; the largest heading derivative difference
+  is $4.45\times10^{-15}$.
+- The 8 one-degree three-point sampling cases agree within
+  $8.89\times10^{-16}$ in length. The 8 refined Rust fits match or
+  improve on the C++ trichotomy search run with angular tolerance
+  $10^{-8}$ radians. On the single-circle case the Rust search tests
+  the exact geometric degeneracy and avoids an extra full turn.
+- For 9 polyline queries, total length, bounding boxes, sampling,
+  nearest point and distance agree within $2.94\times10^{-14}$.
+  The C++ linear-scan projection branch in the pinned
+  [PolyLine.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/PolyLine.cc)
+  adds the previous best segment's cumulative length instead of
+  the current segment's; 5 reference parameters differ as a result.
+  Rust verifies its returned global parameter evaluates to the
+  reported closest point.
+
+The refined three-point method is a Rust adaptation of the same
+one-dimensional constrained problem, not a translation of every C++
+optimization variant. Polyline approximation uses the exact circular
+sagitta or a conservative curvature bound; vertex counts need not match
+the upstream heuristic.
 
 ## Performance comparison
 

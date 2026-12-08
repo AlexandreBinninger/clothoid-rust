@@ -35,6 +35,8 @@ Source layout:
 - `src/projection.rs`, `src/projection_windows.rs`: point projection
 - `src/intersection.rs`, `src/bounding_triangle.rs`: curve intersection
 - `src/biarc.rs`: balanced biarcs and biarc splines
+- `src/dubins.rs`: two-point and three-point Dubins paths
+- `src/polyline.rs`: piecewise-linear geometry and curve approximation
 - `src/aabb.rs`: immutable spatial hierarchy and query traversal
 - `tests/`: public-API numerical regression tests
 
@@ -61,6 +63,10 @@ fixtures should be optional and testing-only.
 - [x] Shared arc-length curve interface.
 - [x] Composite clothoid curves with cumulative arc-length indexing and continuity validation.
 - [x] Balanced biarcs and initial G¹ biarc spline interpolation.
+- [x] Dubins six-family shortest path and three-point heading search.
+- [x] Polyline construction, approximation, transformations and geometric queries.
+- [x] Inventory all nine upstream curve types and common operations in the [parity audit](docs/upstream-parity.md).
+- [ ] Complete remaining core constructors, derivatives, list/query operations and method-level parity identified in the audit.
 - [x] Implement the published open variational biarc-spline P1–P3 objectives.
 - [x] Extend variational biarcs to periodic tangent constraints.
 - [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.

@@ -109,12 +109,13 @@ fn main() -> Result<(), clothoid::Error> {
 
 | Area | Implemented capabilities |
 | --- | --- |
-| **Curve primitives** | Clothoid, straight segment, circle arc, biarc; position, heading, curvature, tangent and normal |
+| **Curve primitives** | Clothoid, straight segment, circle arc, biarc, polyline; position, heading, curvature, tangent and normal |
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
 | **Hermite fitting** | $G^1$ single-clothoid fitting; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
 | **Splines** | Multi-point $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; local and open/periodic variational P1–P3 $G^1$ biarc splines |
+| **Bounded-curvature paths** | Two-point Dubins (six families) and free-heading three-point Dubins |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
-| **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes, regular and cusp-aware ISO offsets |
+| **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes, regular and cusp-aware ISO offsets, tolerance-based polyline approximation |
 | **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular or singular ISO offsets, with AABB acceleration |
 
 The port is **under active development**. G² fitting, projection, intersection
@@ -220,6 +221,7 @@ cargo run --example fit_spline
 cargo run --example fit_spline_optimized
 cargo run --example fit_biarc_optimized
 cargo run --example geometry_operations
+cargo run --example path_families
 cargo run --example spatial_queries
 ```
 
@@ -254,6 +256,17 @@ See [biarc geometry and optimization](docs/geometry.md#biarcs-and-biarc-splines)
 The optimizer is an adaptation of the paper, rather than a direct
 port of a C++ optimizer in the pinned library.
 
+### Dubins paths and polylines
+
+![Two-point and three-point Dubins curves, plus a polyline approximation](docs/assets/path-families.svg)
+
+Use the two-point `Dubins::fit` or three-point `Dubins3p::fit`
+solver for curves constrained by a maximum absolute curvature.
+`PolyLine` constructs piecewise-linear geometry from points or
+approximates a smooth curve to a spatial tolerance. See
+[path families](docs/path-families.md) for the mathematical formulation
+and original research.
+
 ## Numerical accuracy
 
 The Rust port is tested against both independent high-precision references
@@ -272,6 +285,7 @@ optional; everyday Rust tests run offline without C++.
 | Optimized biarc fixed-heading geometry comparisons | 30 |
 | Regular offset projection and intersection comparisons | 48 |
 | Singular offset projection and intersection comparisons | 21 |
+| Dubins / three-point Dubins / polyline comparisons | 83 / 16 / 9 |
 
 See [numerical methods](docs/numerics.md) and the
 [upstream comparison report](docs/upstream-comparison.md) for measured
@@ -287,6 +301,8 @@ with phase convention $\frac{a}{2}t^2+bt+c$.
 | [Numerical methods](docs/numerics.md) | Generalized Fresnel integrals, precision and performance |
 | [Hermite interpolation](docs/interpolation.md) | G¹ and G² formulations and solver details |
 | [Composite curves and splines](docs/splines.md) | Global indexing, natural/clamped/periodic splines |
+| [Feature-parity audit](docs/upstream-parity.md) | Nine upstream curve families, capability inventory and remaining work |
+| [Dubins and polylines](docs/path-families.md) | Bounded-curvature paths and tolerance-based approximation |
 | [Geometric operations](docs/geometry.md) | Transformations, bounds, offsets, projections, intersections and biarcs |
 | [Spatial hierarchy](docs/spatial.md) | Lazy AABB indexing, accelerated queries and large-spline benchmarks |
 | [Upstream comparison](docs/upstream-comparison.md) | Pinned C++ reference, results and benchmarks |
@@ -366,6 +382,8 @@ Related original Clothoids research and future port milestones:
 - Marco Frego and Enrico Bertolazzi, [Point-Clothoid Distance and Projection Computation](https://doi.org/10.1137/18M1200439), 2019.
 - Enrico Bertolazzi, Paolo Bevilacqua and Marco Frego, [Efficient intersection between splines of clothoids](https://doi.org/10.1016/j.matcom.2019.10.001), 2020.
 - Enrico Bertolazzi, Marco Frego and Francesco Biral, [Interpolating Splines of Biarcs from a Sequence of Planar Points](https://doi.org/10.14733/cadaps.2021.66-85), 2021 (published online in 2020).
+- Mattia Piazza, Enrico Bertolazzi and Marco Frego, [A Non-Smooth Numerical Optimization Approach to the Three-Point Dubins Problem (3PDP)](https://doi.org/10.3390/a17080350), 2024.
+- L. E. Dubins, [On Curves of Minimal Length with a Constraint on Average Curvature, and with Prescribed Initial and Terminal Positions and Tangents](https://doi.org/10.2307/2372560), 1957.
 - Marco Frego, [Closed form parametrisation of 3D clothoids by arclength with both linear varying curvature and torsion](https://doi.org/10.1016/j.amc.2021.126907), 2022.
 
 For complete publication details, see [Acknowledgements and citations](docs/credits.md)

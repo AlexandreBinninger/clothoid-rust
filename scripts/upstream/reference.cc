@@ -265,6 +265,47 @@ int main(int argc, char** argv) {
         std::sort(hits.begin(),hits.end());
         out << ',' << hits.size();
         for (const auto& hit : hits) out << ',' << hit.first << ',' << hit.second;
+      } else if (type == 'U') {
+        double x0,y0,th0,x1,y1,th1,k;
+        if (!(in >> x0 >> y0 >> th0 >> x1 >> y1 >> th1 >> k)) return 2;
+        G2lib::Dubins curve("dubins_reference");
+        if (!curve.build(x0,y0,th0,x1,y1,th1,k)) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        out << ',' << curve.icode() << ',' << curve.length() << ','
+            << curve.C0().length() << ',' << curve.C1().length() << ',' << curve.C2().length()
+            << ',' << curve.length_Dalpha() << ',' << curve.length_Dbeta();
+      } else if (type == 'V') {
+        int method;
+        double x0,y0,th0,xm,ym,x1,y1,th1,k;
+        if (!(in >> method >> x0 >> y0 >> th0 >> xm >> ym >> x1 >> y1 >> th1 >> k)) return 2;
+        G2lib::Dubins3p curve("dubins3p_reference");
+        curve.set_tolerance(1e-8);
+        curve.set_max_evaluation(10000);
+        const auto mode=method==0 ? G2lib::Dubins3pBuildType::SAMPLE_ONE_DEGREE
+                                  : G2lib::Dubins3pBuildType::PATTERN_TRICHOTOMY;
+        if (!curve.build(x0,y0,th0,xm,ym,x1,y1,th1,k,mode)) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        out << ',' << curve.icode0() << ',' << curve.icode1() << ',' << curve.length()
+            << ',' << curve.theta3_begin()
+            << ',' << curve.length0()+curve.length1()+curve.length2();
+      } else if (type == 'W') {
+        int n;
+        double qx,qy,s;
+        if (!(in >> n >> qx >> qy >> s) || n<2) return 2;
+        std::vector<double> x(n), y(n);
+        for (int i=0;i<n;++i) if (!(in >> x[i] >> y[i])) return 2;
+        G2lib::PolyLine curve("polyline_reference");
+        curve.build(n,x.data(),y.data());
+        double xmin,ymin,xmax,ymax,px,py,ps,pt,dist,ex,ey;
+        curve.bbox(xmin,ymin,xmax,ymax);
+        curve.closest_point_ISO(qx,qy,px,py,ps,pt,dist);
+        curve.eval(s,ex,ey);
+        out << ',' << curve.length() << ',' << xmin << ',' << ymin << ',' << xmax << ',' << ymax
+            << ',' << ps << ',' << px << ',' << py << ',' << dist << ',' << ex << ',' << ey;
       } else if (type == 'N') {
         int target,n;
         if (!(in >> target >> n) || target < 4 || target > 9 || n < 2) return 2;

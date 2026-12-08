@@ -27,7 +27,7 @@ We are particularly grateful to:
 - **Paolo Bevilacqua** — coauthor of the upstream curve-intersection
   research and contributor to the Clothoids implementation.
 - **Sebastiano Taddei** — upstream Python support and bug reports.
-- **Mattia Piazza** — upstream bug reports.
+- **Mattia Piazza** — upstream contributions and research on the three-point Dubins problem.
 
 We also thank the other upstream contributors, reviewers and researchers
 whose work supports the Clothoids ecosystem. The
@@ -92,3 +92,8 @@ A ready-to-import [BibTeX bibliography](../CITATION.bib) is provided.
    with both linear varying curvature and torsion.**
    *Applied Mathematics and Computation*, 2022.
    [DOI: 10.1016/j.amc.2021.126907](https://doi.org/10.1016/j.amc.2021.126907).
+
+### Bounded-curvature paths
+
+- Mattia Piazza, Enrico Bertolazzi and Marco Frego. **A Non-Smooth Numerical Optimization Approach to the Three-Point Dubins Problem (3PDP).** *Algorithms*, 2024. [DOI: 10.3390/a17080350](https://doi.org/10.3390/a17080350).
+- L. E. Dubins. **On Curves of Minimal Length with a Constraint on Average Curvature, and with Prescribed Initial and Terminal Positions and Tangents.** *American Journal of Mathematics*, 1957. [DOI: 10.2307/2372560](https://doi.org/10.2307/2372560).

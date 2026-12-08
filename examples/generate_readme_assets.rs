@@ -3,8 +3,8 @@
 
 use clothoid::{
     ArcLengthCurve, BiarcObjective, BiarcSpline, BoundingBox, Clothoid, ClothoidSpline,
-    CompositeCurve, CurveSample, Point, Pose, SplineObjective, fit_g2, fit_g2_clc,
-    fit_g2_fixed_lengths, fit_g2_two_arc,
+    CompositeCurve, CurveSample, Dubins, Dubins3p, Point, PolyLine, Pose, SplineObjective, fit_g2,
+    fit_g2_clc, fit_g2_fixed_lengths, fit_g2_two_arc,
 };
 use std::{f64::consts::PI, fmt::Write, fs};
 
@@ -1358,6 +1358,135 @@ fn biarc_periodic() -> String {
     finish(out)
 }
 
+fn path_families() -> String {
+    let start = Pose::new(0., 0., 0.4);
+    let end = Pose::new(3., 0.5, -0.7);
+    let via = Point::new(1., 1.);
+    let dubins = Dubins::fit(start, end, 1.).unwrap();
+    let three = Dubins3p::fit(start, via, end, 1.).unwrap();
+    let curve = Clothoid::new(Pose::new(0., 0., 0.1), -0.4, 0.3, 5.).unwrap();
+    let polygon = PolyLine::from_clothoid(&curve, 0.04).unwrap();
+    let mut out = figure(
+        900,
+        334,
+        "Additional upstream path families",
+        "A shortest bounded-curvature Dubins curve, a three-point curve with a shared middle tangent, and a clothoid approximated by a piecewise-linear curve.",
+    );
+    text(
+        &mut out,
+        28.,
+        35.,
+        "Three more curve families from Clothoids",
+        23.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    text(&mut out, 28., 68., "Two-point Dubins", 16., INK, "");
+    let path = sample(&dubins, 240);
+    let m = Mapping::new(&path, 32., 92., 246., 160.);
+    for (arc, color) in dubins.segments().iter().zip([TEAL, ORANGE, "#efd283"]) {
+        stroke_path(&mut out, &sample(arc, 100), |p| m.map(p), color, 3.8, "");
+    }
+    for p in [start.position, end.position] {
+        dot(&mut out, m.map(p), 5., INK, BG);
+    }
+    text(
+        &mut out,
+        28.,
+        286.,
+        &format!(
+            "{:?} · length {:.3}",
+            dubins.solution_type(),
+            dubins.length()
+        ),
+        14.,
+        TEAL,
+        r#"font-weight="600""#,
+    );
+    text(
+        &mut out,
+        28.,
+        307.,
+        "Circular and straight pieces",
+        12.,
+        MUTED,
+        "",
+    );
+    text(&mut out, 322., 68., "Three-point Dubins", 16., INK, "");
+    let path = sample(&three, 300);
+    let m = Mapping::new(&path, 326., 92., 246., 160.);
+    for (leg, color) in three.legs().iter().zip([TEAL, ORANGE]) {
+        stroke_path(&mut out, &sample(leg, 150), |p| m.map(p), color, 3.8, "");
+    }
+    for p in [start.position, end.position] {
+        dot(&mut out, m.map(p), 5., INK, BG);
+    }
+    let mid = m.map(via);
+    let heading = three.middle_heading();
+    let t = Point::new(heading.cos(), -heading.sin());
+    line(
+        &mut out,
+        Point::new(mid.x - 24. * t.x, mid.y - 24. * t.y),
+        Point::new(mid.x + 24. * t.x, mid.y + 24. * t.y),
+        INK,
+        1.5,
+        r#"stroke-dasharray="4 4""#,
+    );
+    dot(&mut out, mid, 6., INK, BG);
+    text(
+        &mut out,
+        322.,
+        286.,
+        &format!("Length {:.3}", three.length()),
+        14.,
+        TEAL,
+        r#"font-weight="600""#,
+    );
+    text(
+        &mut out,
+        322.,
+        307.,
+        "Free intermediate tangent",
+        12.,
+        MUTED,
+        "",
+    );
+    text(&mut out, 615., 68., "Polyline approximation", 16., INK, "");
+    let path = sample(&curve, 240);
+    let m = Mapping::new(&path, 619., 92., 246., 160.);
+    stroke_path(
+        &mut out,
+        &path,
+        |p| m.map(p),
+        MUTED,
+        2.4,
+        r#"stroke-dasharray="5 4""#,
+    );
+    stroke_path(&mut out, polygon.vertices(), |p| m.map(p), ORANGE, 3.2, "");
+    for &p in polygon.vertices() {
+        dot(&mut out, m.map(p), 3., ORANGE, BG);
+    }
+    text(
+        &mut out,
+        615.,
+        286.,
+        &format!("{} vertices", polygon.vertices().len()),
+        14.,
+        ORANGE,
+        r#"font-weight="600""#,
+    );
+    text(
+        &mut out,
+        615.,
+        307.,
+        "Bounded spatial deviation",
+        12.,
+        MUTED,
+        "",
+    );
+    finish(out)
+}
+
 fn singular_offsets() -> String {
     let base = Clothoid::new(Pose::default(), 0., 1., 2.).unwrap();
     let offset = base.offset_with_cusps(1.).unwrap();
@@ -1872,6 +2001,7 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/biarc-periodic.svg", biarc_periodic())?;
     fs::write("docs/assets/geometry-detail.svg", geometry_detail())?;
     fs::write("docs/assets/singular-offsets.svg", singular_offsets())?;
+    fs::write("docs/assets/path-families.svg", path_families())?;
     fs::write("docs/assets/aabb-hierarchy.svg", aabb_hierarchy())?;
     println!("Regenerated README and technical documentation SVG assets.");
     Ok(())

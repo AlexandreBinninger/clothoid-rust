@@ -959,3 +959,149 @@ fn upstream_singular_offset_intersection_comparison() {
         "Singular offset intersections: {count} cases, {contacts} distinct contacts; max parameter difference {max_difference:e}"
     );
 }
+
+#[test]
+fn upstream_dubins_comparison() {
+    use clothoid::{Dubins, DubinsType};
+    let kinds = [
+        DubinsType::LSL,
+        DubinsType::RSR,
+        DubinsType::LSR,
+        DubinsType::RSL,
+        DubinsType::LRL,
+        DubinsType::RLR,
+    ];
+    let mut count = 0;
+    let mut max_length = 0.0_f64;
+    let mut max_gradient = 0.0_f64;
+    let mut seen = [false; 6];
+    for line in include_str!("data/upstream_dubins.csv").lines().skip(1) {
+        let v: Vec<_> = line.split(',').collect();
+        let p = Dubins::fit(
+            Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+            Pose::new(f(&v, 3), f(&v, 4), f(&v, 5)),
+            f(&v, 6),
+        )
+        .unwrap();
+        let i = v[7].parse::<usize>().unwrap();
+        let reference = f(&v, 8);
+        let error = (p.length() - reference).abs();
+        assert!(
+            error < 1e-10,
+            "{v:?}, {:?}: {}",
+            p.solution_type(),
+            p.length()
+        );
+        assert_eq!(p.solution_type(), kinds[i], "{v:?}");
+        seen[i] = true;
+        max_length = max_length.max(error);
+        for (j, arc) in p.segments().iter().enumerate() {
+            let d = (arc.length() - f(&v, 9 + j)).abs();
+            assert!(d < 1e-10);
+            max_length = max_length.max(d);
+        }
+        for (j, g) in p.length_gradient().into_iter().enumerate() {
+            let d = (g - f(&v, 12 + j)).abs();
+            assert!(d < 1e-9, "{v:?}, {g}");
+            max_gradient = max_gradient.max(d);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 83);
+    assert!(seen.iter().all(|&b| b));
+    println!(
+        "Dubins: {count} cases, largest arc/total length difference {max_length:e}; gradient difference {max_gradient:e}"
+    );
+}
+
+#[test]
+fn upstream_dubins_three_point_comparison() {
+    use clothoid::{Dubins3p, Point};
+    let mut count = 0;
+    let mut max_sample = 0.0_f64;
+    let mut max_refined_gap = 0.0_f64;
+    let mut max_improvement = 0.0_f64;
+    for line in include_str!("data/upstream_dubins3p.csv").lines().skip(1) {
+        let v: Vec<_> = line.split(',').collect();
+        let a = Pose::new(f(&v, 1), f(&v, 2), f(&v, 3));
+        let m = Point::new(f(&v, 4), f(&v, 5));
+        let b = Pose::new(f(&v, 6), f(&v, 7), f(&v, 8));
+        let k = f(&v, 9);
+        let reference = f(&v, 12);
+        let path = if v[0] == "0" {
+            Dubins3p::fit_sampled(a, m, b, k)
+        } else {
+            Dubins3p::fit(a, m, b, k)
+        }
+        .unwrap();
+        let delta = path.length() - reference;
+        if v[0] == "0" {
+            max_sample = max_sample.max(delta.abs());
+            assert!(delta.abs() < 1e-7, "sampled {v:?}: {}", path.length());
+        } else {
+            max_refined_gap = max_refined_gap.max(delta);
+            max_improvement = max_improvement.max(-delta);
+            assert!(delta < 1e-7, "refined {v:?}: {}", path.length());
+        }
+        count += 1;
+    }
+    assert_eq!(count, 16);
+    println!(
+        "Dubins3p: {count} cases, sample-mode difference {max_sample:e}, max refined gap {max_refined_gap:e}, improvement {max_improvement:e}"
+    );
+}
+
+#[test]
+fn upstream_polyline_comparison() {
+    use clothoid::{Point, PolyLine};
+    let mut count = 0;
+    let mut max_error = 0.0_f64;
+    let mut parameter_discrepancies = 0;
+    for line in include_str!("data/upstream_polyline.csv").lines().skip(1) {
+        let v: Vec<_> = line.split(',').collect();
+        let points: Vec<_> = v[0]
+            .split(';')
+            .map(|p| {
+                let (x, y) = p.split_once(':').unwrap();
+                Point::new(x.parse().unwrap(), y.parse().unwrap())
+            })
+            .collect();
+        let p = PolyLine::from_points(&points).unwrap();
+        let bounds = p.bounding_box().unwrap();
+        let q = p.project(Point::new(f(&v, 1), f(&v, 2))).unwrap();
+        let x = p.sample(f(&v, 3)).unwrap().pose.position;
+        let actual = [
+            p.length(),
+            bounds.min().x,
+            bounds.min().y,
+            bounds.max().x,
+            bounds.max().y,
+            q.s,
+            q.point.x,
+            q.point.y,
+            q.distance,
+            x.x,
+            x.y,
+        ];
+        for (i, value) in actual.into_iter().enumerate() {
+            let d = (value - f(&v, 4 + i)).abs();
+            if i == 5 {
+                // Pinned PolyLine.cc's linear scan uses the previous
+                // segment index when adding the cumulative parameter.
+                if d >= 1e-10 {
+                    parameter_discrepancies += 1;
+                }
+            } else {
+                assert!(d < 1e-10, "{v:?}, index {i}, actual={value}");
+                max_error = max_error.max(d);
+            }
+        }
+        let evaluated = p.sample(q.s).unwrap().pose.position;
+        assert!((evaluated.x - q.point.x).hypot(evaluated.y - q.point.y) < 1e-10);
+        count += 1;
+    }
+    assert_eq!(count, 9);
+    println!(
+        "Polyline: {count} cases, max difference in length, bounds, sampling and projection point/distance {max_error:e}; {parameter_discrepancies} upstream cumulative parameter discrepancies"
+    );
+}
