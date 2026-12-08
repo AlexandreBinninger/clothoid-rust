@@ -63,6 +63,25 @@ static void benchmark() {
       throw std::runtime_error("G2 benchmark failed");
     sink = solver.total_length();
   }, 10000));
+  struct ProjectionCase {const char* name; double k, dk, length;};
+  for (auto test : {ProjectionCase{"Clothoid projection", -0.2, 0.15, 7},
+                    ProjectionCase{"Multi-turn projection", 4, 0.25, 20}}) {
+    G2lib::ClothoidCurve curve("bench");
+    curve.build(0.2, -0.1, 0.3, test.k, test.dk, test.length);
+    print(test.name, measure([&] {
+      double x,y,s,t,d;
+      curve.closest_point_ISO(0.4,0.8,x,y,s,t,d);
+      sink = d+s;
+    }, 2000));
+  }
+  print("Clothoid intersection (cold)", measure([] {
+    G2lib::ClothoidCurve a("bench_a"), b("bench_b");
+    a.build(0,0,0.2,0,0.8,7);
+    b.build(0.3,-0.9,1.4,-0.2,0.15,5);
+    G2lib::IntersectList hits;
+    a.intersect(b,hits);
+    sink = hits.size();
+  }, 1000));
 }
 
 int main(int argc, char** argv) {

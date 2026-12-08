@@ -115,7 +115,7 @@ fn main() -> Result<(), clothoid::Error> {
 | **Splines** | Multi-point $G^2$ natural, clamped and closed periodic splines; prescribed waypoint states; initial $G^1$ biarc splines |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
-| **Queries** | Closest-point projection, distance and isolated intersections accelerated by an AABB hierarchy |
+| **Queries** | Upstream-style closest-point projection and tangent-triangle intersections, with AABB acceleration |
 
 The port is **under active development**. G² fitting, projection, intersection
 and biarc spline implementations are still being extended toward the
@@ -197,7 +197,7 @@ optional; everyday Rust tests run offline without C++.
 | 100-decimal-digit Fresnel references | 418 |
 | G¹ / G² upstream fits | 293 / 82 |
 | P1/P2 upstream spline comparisons | 12 |
-| Geometry, biarcs and intersection comparisons | 109 |
+| Geometry, biarcs and intersection comparisons | 165 |
 
 See [numerical methods](docs/numerics.md) and the
 [upstream comparison report](docs/upstream-comparison.md) for measured

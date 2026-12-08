@@ -4,9 +4,10 @@ Part of the native Rust **port of the original
 [Clothoids](https://github.com/ebertolazzi/Clothoids)** library by
 **Enrico Bertolazzi and Marco Frego**. Their numerical geometry
 research, including work with Paolo Bevilacqua and Francesco Biral,
-is the scientific foundation of this port. The implementations in
-this chapter are Rust-native adaptations; full upstream algorithm
-and API parity is still a goal.
+is the scientific foundation of this port. Projection and intersection
+now follow the corresponding upstream algorithms for base curves,
+with Rust-native numerical safeguards. Full offset-query and API
+parity remains a goal.
 
 ## Transformations and trimming
 
@@ -138,10 +139,50 @@ component of the displacement. Endpoint minimizers need not be
 orthogonal.
 
 Lines and ordinary circular arcs have analytical solutions.
-For general clothoids this initial port uses a bounded global
-branch-and-bound search with local refinement. For an interval of
-length $h$ and maximum absolute curvature $K$, its deviation from
-the linearly parameterized chord $\boldsymbol{\ell}(s)$ satisfies
+For general clothoids, the port follows Frego and Bertolazzi's 2019
+projection algorithm, implemented upstream in
+[ClothoidDistance.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/ClothoidDistance.cc).
+
+1. Split at the inflection, if present, and orient each piece toward
+   increasing absolute curvature.
+2. Near the inflection, transform to the standard Euler spiral.
+   The limiting point is $(1/2,1/2)$ in canonical Fresnel coordinates;
+   the query's radius about this point identifies the relevant turns.
+3. Far from the inflection, use the quasi-circular case. Endpoint
+   osculating circles identify the first or last turn to search, or
+   split the heading range in half if neither test applies.
+4. On each selected window, project iteratively onto the osculating
+   circle, using endpoint distance derivatives to choose starting
+   points.
+
+The transition to the quasi-circular case uses the upstream threshold
+
+$$
+K_{\mathrm{qc}}=\sqrt{8\pi\,\lvert\kappa'\rvert}.
+$$
+
+For the local iteration, define
+$b=(\mathbf r(s)-\mathbf q)\cdot\mathbf T(s)$ and
+$a=(\mathbf r(s)-\mathbf q)\cdot\mathbf N(s)$.
+When $1+2a\kappa(s)>0$, the osculating-circle step is
+
+$$
+\Delta s=-\frac{b}{1+a\kappa(s)}
+\operatorname{atanc}\!\left(\frac{b\kappa(s)}{1+a\kappa(s)}\right),
+\qquad
+\operatorname{atanc}(u)=\frac{\arctan u}{u}.
+$$
+
+Here $\operatorname{atanc}(0)=1$; the other branch uses the full
+two-argument arctangent to handle the correct circle quadrant.
+The result is checked for stationarity and compared with endpoints.
+If the reduction or local iteration fails, the bounded
+branch-and-bound solver remains available. Explicit tolerance
+queries use this verification path in the selected windows.
+
+For an interval of length $h$ and maximum absolute curvature $K$,
+its deviation from the linearly parameterized chord
+$\boldsymbol{\ell}(s)$ satisfies
 
 $$
 \lVert\mathbf r(s)-\boldsymbol{\ell}(s)\rVert_2
@@ -149,7 +190,7 @@ $$
 $$
 
 These geometric bounds give conservative distance lower bounds.
-Newton refinement solves the orthogonality equation
+Local refinement solves the orthogonality equation
 
 $$
 \bigl(\mathbf r(s)-\mathbf q\bigr)\cdot\mathbf T(s)=0
@@ -157,13 +198,14 @@ $$
 
 for candidate interior minimizers.
 
-The default distance tolerance is $10^{-10}L$,
-subject to a floating-point allowance. The explicit
-`project_with_tolerance` accepts a positive absolute tolerance.
-A bounded search returns `QueryLimit` if it cannot resolve the
-minimum, rather than reporting an unverified partial result.
-This is a distance-accuracy criterion, not a universal arc-length
-error bound (a flat or multiple minimum can be ill-conditioned).
+The default tolerance scale is $10^{-10}L$, subject to a
+floating-point allowance. The direct upstream-style solver is used
+by `project` when its local iterations converge. The explicit
+`project_with_tolerance` accepts a positive absolute tolerance and
+uses the bounded distance search. That search returns `QueryLimit`
+if it cannot resolve the minimum. This is a distance-accuracy
+criterion, not a universal arc-length error bound (a flat or
+multiple minimum can be ill-conditioned).
 
 ## Intersections
 
@@ -178,9 +220,27 @@ Intersections contain both arc-length parameters and the midpoint
 of the two contact positions, with their residual. Lines and
 circle-circle intersections have analytical special cases;
 line-clothoid contacts are isolated by monotone signed-distance
-intervals. For two general arcs, conservative chord boxes and
-chord distance prune parameter rectangles. Newton refinement
-solves the two position equations
+intervals. For two general arcs, the port follows the bounding-triangle
+approach of Bertolazzi, Bevilacqua and Frego (2020), implemented upstream
+in [Clothoid.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/Clothoid.cc).
+
+Each arc is split at inflections and partitioned into monotone-turn
+subarcs with a heading change of at most $\pi/18$ (ten degrees).
+The endpoints and the intersection of their tangent lines form a
+bounding triangle. For endpoints $\mathbf p,\mathbf q$ with
+tangents $\mathbf u,\mathbf v$, the third vertex is
+
+$$
+\mathbf w=\mathbf p+\alpha\mathbf u,\qquad
+\alpha=\frac{(\mathbf q-\mathbf p)\times\mathbf v}
+{\mathbf u\times\mathbf v}.
+$$
+
+For turns of at most one degree, where the tangent intersection is
+ill-conditioned, Rust uses the conservative chord envelope instead
+of upstream's approximate vertex. A subarc AABB tree finds candidate
+pairs, and a triangle separating-axis test rejects disjoint pairs.
+Starting at the midpoint parameters, Newton refinement solves
 
 $$
 \mathbf r_1(s)=\mathbf r_2(t),
@@ -188,7 +248,8 @@ $$
 $$
 
 Small tangent cones certify
-uniqueness for ordinary transverse contacts; subdivision also
+uniqueness for ordinary transverse contacts; chord-bound subdivision
+remains a fallback and also
 supports tangential contacts at a coarser parameter resolution.
 
 The tolerance is spatial (default
@@ -201,10 +262,15 @@ or extremely oscillatory queries can reach `QueryLimit`. This is
 not an exact topological predicate or a guarantee of complete
 intersection resolution for arbitrarily ill-conditioned input.
 
-Composite curves now use a lazily built AABB hierarchy for
+Composite curves use a lazily built segment-level AABB hierarchy for
 best-first projection and dual-tree intersection traversal.
-The index is cached and reused across queries, preserving global
-arc-length parameters. See [spatial.md](spatial.md) for the
+The segment index is cached and reused across queries, preserving
+global arc-length parameters. Individual curve–curve intersections
+build their triangle indices on demand; unlike the upstream mutable
+curve type, Rust's small `Copy` clothoid does not cache those indices.
+The current specialized intersection path operates on the base curves;
+upstream's offset intersection variants are not yet ported.
+See [spatial.md](spatial.md) for the
 implementation, API and measured performance on large splines.
 
 ## Biarcs and biarc splines

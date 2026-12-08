@@ -273,7 +273,15 @@ fn upstream_geometry_comparison() {
             assert!(gap >= -1e-9 * curve.length(), "bounding box mismatch {b:?}");
             max_box_gap = max_box_gap.max(gap);
         }
-        let p = curve.project(Point::new(f(&v, 6), f(&v, 7))).unwrap();
+        let query = Point::new(f(&v, 6), f(&v, 7));
+        let p = curve.project(query).unwrap();
+        let verified = curve
+            .project_with_tolerance(query, 1e-11 * curve.length())
+            .unwrap();
+        assert!(
+            (p.distance - verified.distance).abs() < 1e-9 * curve.length(),
+            "specialized/verified projection mismatch: {p:?} vs {verified:?}"
+        );
         let d = (p.distance - f(&v, 18)).abs();
         max_distance = max_distance.max(d);
         assert!(
@@ -287,7 +295,7 @@ fn upstream_geometry_comparison() {
         assert!(error < 1e-10 * curve.length());
         count += 1;
     }
-    assert_eq!(count, 24);
+    assert_eq!(count, 64);
     println!(
         "Geometry: {count} cases, max distance difference {max_distance:e}, offset difference {max_offset:e}, max bbox conservatism gap {max_box_gap:e}"
     );
@@ -358,6 +366,6 @@ fn upstream_intersection_comparison() {
         }
         count += 1;
     }
-    assert_eq!(count, 4);
+    assert_eq!(count, 20);
     println!("Intersections: {count} cases, max parameter difference {max_difference:e}");
 }

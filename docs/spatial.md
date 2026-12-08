@@ -116,8 +116,8 @@ $d(\mathbf q,B)>d_{\mathrm{best}}$, remaining nodes cannot improve
 the result.
 
 At equal distances, the earlier global arc-length parameter wins.
-The narrow-phase projection algorithm and its distance tolerance
-are unchanged.
+The narrow-phase projection uses the specialized point-clothoid
+algorithm described in [geometry.md](geometry.md).
 
 ### Curve intersection
 
@@ -126,6 +126,9 @@ are discarded; overlapping branches are refined until both sides
 are leaves. Only overlapping leaf boxes reach the existing isolated
 curve intersection solver. Candidate pairs are streamed directly
 to the narrow phase, instead of accumulating an all-pairs list.
+For two general clothoids, the narrow phase also builds a subarc-level
+tree over tangent triangles with a ten-degree heading limit, following
+the original Clothoids intersection algorithm.
 
 A conservative global rounding allowance is included in the
 broad-phase margin. This is at least as large as the segment-level
@@ -137,8 +140,8 @@ The tree makes ordinary spatially localized projection and intersection
 queries much cheaper. Worst-case work can still be $\mathcal{O}(n)$
 for projection or $\mathcal{O}(nm)$ for trees whose boxes all overlap;
 the hierarchy does not claim uniformly sublinear behavior. This is a
-segment-level index, not yet the upstream library's full hierarchy
-over subarc bounding primitives.
+segment-level cached index. The subarc triangle indices used for
+individual intersections are built per query, not cached.
 
 ## Benchmarks
 
@@ -150,22 +153,22 @@ The dependency-free benchmark creates an actual G² clothoid spline
 through sinusoidal waypoints and a transverse segmented line. It
 compares against a **cached-box linear broad phase**, with the same
 underlying segment projection and intersection routines. Both
-benchmarked query paths reuse their boxes; the first AABB index
+benchmarked query paths use the explicit tolerance APIs and reuse their boxes; the first AABB index
 construction is timed separately.
 
 Local optimized-build measurements (median of five batches):
 
 | Segments per curve | Operation | Cached linear scan | AABB tree | Speedup |
 | ---: | --- | ---: | ---: | ---: |
-| 1,024 | Projection | 6.28 ms | 44.84 µs | 140× |
-| 1,024 | Intersections | 1.90 ms | 10.78 µs | 176× |
-| 4,096 | Projection | 17.26 ms | 46.37 µs | 372× |
-| 4,096 | Intersections | 19.06 ms | 17.95 µs | 1,062× |
+| 1,024 | Projection | 4.61 ms | 44.80 µs | 103× |
+| 1,024 | Intersections | 1.12 ms | 9.40 µs | 119× |
+| 4,096 | Projection | 17.95 ms | 46.94 µs | 382× |
+| 4,096 | Intersections | 16.94 ms | 18.07 µs | 937× |
 
 | Segments | AABB nodes | Levels | First index construction | Retained intersection candidates |
 | ---: | ---: | ---: | ---: | ---: |
-| 1,024 | 511 | 9 | 1.14 ms | 1 / 1,048,576 |
-| 4,096 | 2,047 | 11 | 3.21 ms | 2 / 16,777,216 |
+| 1,024 | 511 | 9 | 0.82 ms | 1 / 1,048,576 |
+| 4,096 | 2,047 | 11 | 2.85 ms | 2 / 16,777,216 |
 
 These are representative local measurements, not performance
 guarantees or a direct comparison with the C++ upstream AABB code.

@@ -1,10 +1,15 @@
-//! Isolated curve intersections using conservative chord bounds, with
+//! Upstream triangle traversal adapted from Clothoid.cc.
+//! Copyright (c) 2020, Enrico Bertolazzi and Marco Frego.
+//! Distributed under BSD-2-Clause; see LICENSE-UPSTREAM.
+//!
+//! Isolated curve intersections using upstream tangent-triangle bounds, with
 //! analytic line/circle special cases. Reference research:
 //! Bertolazzi, Bevilacqua and Frego (2020),
 //! <https://doi.org/10.1016/j.matcom.2019.10.001>.
 
 use crate::{
-    Clothoid, CompositeCurve, Error, Point,
+    AabbTree, Clothoid, CompositeCurve, Error, Point,
+    bounding_triangle::subarcs,
     geometry::{linear_speed_inverse, reduced_heading},
     query::{
         Interval, MAX_QUERY_NODES, check_tolerance, chord_parameter, chord_point, cross,
@@ -494,10 +499,26 @@ fn closest_chords(a: &Interval, b: &Interval) -> (f64, f64, f64) {
 }
 
 fn subdivide(a: &Clothoid, b: &Clothoid, tol: f64, scale: f64) -> Result<Vec<Intersection>, Error> {
-    let mut stack = vec![(
-        Interval::new(a, 0., a.length())?,
-        Interval::new(b, 0., b.length())?,
-    )];
+    let mut stack = if let (Some(left), Some(right)) = (subarcs(a)?, subarcs(b)?) {
+        let lt = AabbTree::from_boxes(&left.iter().map(|s| s.bounds).collect::<Vec<_>>());
+        let rt = AabbTree::from_boxes(&right.iter().map(|s| s.bounds).collect::<Vec<_>>());
+        let mut candidates = Vec::new();
+        lt.visit_overlaps(&rt, tol, |i, j| {
+            if left[i].overlaps(right[j], tol) {
+                if candidates.len() >= MAX_QUERY_NODES {
+                    return Err(Error::QueryLimit);
+                }
+                candidates.push((left[i].interval, right[j].interval));
+            }
+            Ok(())
+        })?;
+        candidates
+    } else {
+        vec![(
+            Interval::new(a, 0., a.length())?,
+            Interval::new(b, 0., b.length())?,
+        )]
+    };
     let mut ordinary = Vec::new();
     let mut tangent_hits = Vec::new();
     let resolution = (tol.sqrt() * scale.sqrt()).max(tol);
@@ -517,14 +538,22 @@ fn subdivide(a: &Clothoid, b: &Clothoid, tol: f64, scale: f64) -> Result<Vec<Int
         if chord_distance > ia.deviation + ib.deviation + tol {
             continue;
         }
-        let h = refine_pair(
-            a,
-            b,
-            &ia,
-            &ib,
-            ia.a + ia.length() * s,
-            ib.a + ib.length() * t,
-        )?;
+        // Upstream's two-parameter Newton iteration starts at the
+        // midpoint of each bounding triangle's arc-length interval.
+        let mut h = refine_pair(a, b, &ia, &ib, ia.midpoint(), ib.midpoint())?;
+        if h.residual > root_tol {
+            let alternative = refine_pair(
+                a,
+                b,
+                &ia,
+                &ib,
+                ia.a + ia.length() * s,
+                ib.a + ib.length() * t,
+            )?;
+            if alternative.residual < h.residual {
+                h = alternative;
+            }
+        }
         let angle = cross(tangent(a, ia.midpoint())?, tangent(b, ib.midpoint())?)
             .abs()
             .min(1.)

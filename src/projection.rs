@@ -1,9 +1,14 @@
 //! Point-to-curve distance and projection.
 //!
+//! Upstream iteration adapted from ClothoidDistance.cc.
+//! Copyright (c) 2020, Enrico Bertolazzi and Marco Frego.
+//! Distributed under BSD-2-Clause; see LICENSE-UPSTREAM.
+//!
 //! The reference mathematical work is Marco Frego and Enrico Bertolazzi,
 //! *Point-Clothoid Distance and Projection Computation* (2019),
 //! <https://doi.org/10.1137/18M1200439>. This initial Rust port uses
-//! analytic line/circle solutions and bounded geometric branch-and-bound.
+//! analytic line/circle solutions, upstream search windows and
+//! bounded geometric refinement.
 
 use crate::{
     Clothoid, CompositeCurve, Error, Point,
@@ -16,7 +21,7 @@ use crate::{
 use std::{
     cmp::Ordering,
     collections::BinaryHeap,
-    f64::consts::{FRAC_PI_2, TAU},
+    f64::consts::{FRAC_PI_2, PI, TAU},
 };
 
 /// Closest point on a finite curve.
@@ -79,10 +84,11 @@ impl PartialOrd for Node {
 }
 
 impl Clothoid {
-    /// Globally search the finite curve using a length-scaled distance
-    /// tolerance. Lines and ordinary circular arcs have analytic solutions.
+    /// Search for the nearest point using the upstream specialized algorithm
+    /// and a bounded fallback. Lines and circles have analytic solutions.
+    /// Use project_with_tolerance for explicit distance-bound verification.
     pub fn project(&self, point: Point) -> Result<Projection, Error> {
-        self.project_with_tolerance(point, default_tolerance(self.length()))
+        self.project_impl(point, default_tolerance(self.length()), false)
     }
 
     /// Search for a closest point with the specified absolute distance
@@ -92,6 +98,15 @@ impl Clothoid {
         &self,
         query: Point,
         tolerance: f64,
+    ) -> Result<Projection, Error> {
+        self.project_impl(query, tolerance, true)
+    }
+
+    fn project_impl(
+        &self,
+        query: Point,
+        tolerance: f64,
+        verify: bool,
     ) -> Result<Projection, Error> {
         if !query.is_finite() {
             return Err(Error::NonFiniteInput);
@@ -116,6 +131,26 @@ impl Clothoid {
             }
         }
 
+        let windows = crate::projection_windows::windows(self, query).unwrap_or(None);
+        // The original projection algorithm solves each one-turn window
+        // from its endpoint distance derivatives. Use the bounded search
+        // whenever an iteration fails, or when explicit verification
+        // was requested.
+        if !verify && let Some(windows) = &windows {
+            let mut candidate = best;
+            let mut converged = true;
+            for &(a, b) in windows {
+                if let Some(next) = project_window(self, query, a, b, tolerance)? {
+                    candidate = candidate.better(next);
+                } else {
+                    converged = false;
+                    break;
+                }
+            }
+            if converged {
+                return finish(self, candidate, query);
+            }
+        }
         let root = Interval::new(self, 0., l)?;
         // Avoid claiming accuracy finer than the arithmetic resolution of
         // the coordinates or distance. The rounding allowance is explicit.
@@ -124,14 +159,16 @@ impl Clothoid {
                 .rounding_margin(l.max(best.d).max(query.x.abs()).max(query.y.abs()))
                 * 4.,
         );
-        best = improve(self, &root, query, best)?;
         let mut queue = BinaryHeap::new();
-        let lower = root.point_lower_bound(query);
-        if lower < best.d - tol {
-            queue.push(Node {
-                interval: root,
-                lower,
-            });
+        for (a, b) in windows.unwrap_or_else(|| vec![(0., l)]) {
+            let interval = Interval::new(self, a, b)?;
+            best = best.better(Candidate::new(self, a, query)?);
+            best = best.better(Candidate::new(self, b, query)?);
+            best = improve(self, &interval, query, best)?;
+            let lower = interval.point_lower_bound(query);
+            if lower < best.d - tol {
+                queue.push(Node { interval, lower });
+            }
         }
         let mut count = 0;
         while let Some(node) = queue.pop() {
@@ -210,6 +247,118 @@ fn circle_candidate(curve: &Clothoid, query: Point) -> Result<Option<Candidate>,
     Ok(Some(Candidate::new(curve, s, query)?))
 }
 
+// Frego–Bertolazzi's osculating-circle step, adapted from
+// ClothoidDistance.cc (BSD-2-Clause, see LICENSE-UPSTREAM).
+fn circle_step(tangent: f64, normal: f64, k: f64) -> f64 {
+    let x = normal * k;
+    if 1. + 2. * x > 0. {
+        let t = tangent / (1. + x);
+        let z = t * k;
+        if z.abs() < 1e-6 {
+            -t * (1. - z * z / 3.)
+        } else {
+            -z.atan() / k
+        }
+    } else {
+        let mut angle = tangent.atan2(normal + 1. / k);
+        if k < 0. {
+            angle += if angle < 0. { PI } else { -PI };
+        }
+        -angle / k
+    }
+}
+
+fn local_components(
+    curve: &Clothoid,
+    query: Point,
+    c: Candidate,
+) -> Result<(f64, f64, f64), Error> {
+    let (sin, cos) = reduced_heading(curve, c.s)?.sin_cos();
+    let r = diff(c.p, query);
+    Ok((
+        dot(r, Point::new(cos, sin)),
+        dot(r, Point::new(-sin, cos)),
+        curve.curvature_at(c.s)?,
+    ))
+}
+
+// Upstream's QC2 / standard3 iteration, restricted to a single turn.
+fn circle_iter(
+    curve: &Clothoid,
+    query: Point,
+    mut c: Candidate,
+    a: f64,
+    b: f64,
+    eps: f64,
+) -> Result<Option<Candidate>, Error> {
+    let mut outside = 0;
+    for _ in 0..20 {
+        let (t, n, k) = local_components(curve, query, c)?;
+        let ds = circle_step(t, n, k);
+        if !ds.is_finite() {
+            break;
+        }
+        let next = c.s + ds;
+        if next < a - eps || next > b + eps {
+            outside += 1;
+            if outside >= 2 {
+                break;
+            }
+        } else {
+            outside = 0;
+        }
+        c = Candidate::new(curve, next.clamp(a, b), query)?;
+        if ds.abs() <= eps {
+            let (t, n, k) = local_components(curve, query, c)?;
+            // Reject maxima or nonstationary rounded steps. The generic
+            // verifier is available for genuinely ambiguous windows.
+            let curvature_term = n * k;
+            if curvature_term.is_finite()
+                && 1. + curvature_term >= 0.
+                && t.abs() <= 4. * eps * (1. + curvature_term.abs())
+            {
+                return Ok(Some(c));
+            }
+            break;
+        }
+    }
+    Ok(None)
+}
+
+// Endpoint derivative tests and midpoint fallback from QC1 / standard2.
+fn project_window(
+    curve: &Clothoid,
+    query: Point,
+    a: f64,
+    b: f64,
+    tolerance: f64,
+) -> Result<Option<Candidate>, Error> {
+    let eps = tolerance
+        .min(1e-12 * curve.length())
+        .max(8. * f64::EPSILON * curve.length());
+    let left = Candidate::new(curve, a, query)?;
+    let right = Candidate::new(curve, b, query)?;
+    let left_decreasing = local_components(curve, query, left)?.0 < 0.;
+    let right_increasing = local_components(curve, query, right)?.0 > 0.;
+    let mut best = left.better(right);
+    for (eligible, seed) in [(left_decreasing, left), (right_increasing, right)] {
+        if eligible {
+            let Some(c) = circle_iter(curve, query, seed, a, b, eps)? else {
+                return Ok(None);
+            };
+            best = best.better(c);
+        }
+    }
+    if !left_decreasing && !right_increasing {
+        let mid = Candidate::new(curve, a + 0.5 * (b - a), query)?;
+        let Some(c) = circle_iter(curve, query, mid, a, b, eps)? else {
+            return Ok(None);
+        };
+        best = best.better(c);
+    }
+    Ok(Some(best))
+}
+
 fn improve(
     curve: &Clothoid,
     interval: &Interval,
@@ -226,7 +375,7 @@ fn improve(
     Ok(best.better(candidate))
 }
 
-/// Newton refinement of the orthogonality condition, constrained to an
+/// Osculating-circle refinement of the orthogonality condition, constrained to an
 /// interval and accepted only when distance does not increase.
 fn refine(
     curve: &Clothoid,
@@ -243,7 +392,14 @@ fn refine(
         if !df.is_finite() || df <= 0.0 || !f.is_finite() {
             break;
         }
-        let mut delta = -f / df;
+        let mut delta = circle_step(
+            f,
+            dot(residual, Point::new(-sin, cos)),
+            curve.curvature_at(c.s)?,
+        );
+        if !delta.is_finite() {
+            delta = -f / df;
+        }
         let mut next = None;
         for _ in 0..8 {
             let s = (c.s + delta).clamp(a, b);
@@ -271,12 +427,20 @@ fn refine(
 
 impl CompositeCurve {
     pub fn project(&self, point: Point) -> Result<Projection, Error> {
-        self.project_with_tolerance(point, default_tolerance(self.length()))
+        self.project_impl(point, default_tolerance(self.length()), false)
     }
     pub fn project_with_tolerance(
         &self,
         point: Point,
         tolerance: f64,
+    ) -> Result<Projection, Error> {
+        self.project_impl(point, tolerance, true)
+    }
+    fn project_impl(
+        &self,
+        point: Point,
+        tolerance: f64,
+        verify: bool,
     ) -> Result<Projection, Error> {
         if !point.is_finite() {
             return Err(Error::NonFiniteInput);
@@ -286,7 +450,7 @@ impl CompositeCurve {
         self.spatial_index()?
             .visit_nearest(point, |index, _lower| {
                 let segment = &self.segments()[index];
-                let mut candidate = segment.project_with_tolerance(point, tolerance)?;
+                let mut candidate = segment.project_impl(point, tolerance, verify)?;
                 candidate.s = self.global_parameter(index, candidate.s);
                 if best.is_none_or(|b| {
                     candidate.distance < b.distance

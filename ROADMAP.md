@@ -29,7 +29,8 @@ Source layout:
 - `src/arc_length.rs`: shared evaluation interface
 - `src/geometry.rs`: transformations, trimming and bounds
 - `src/offset.rs`: regular parallel curves
-- `src/projection.rs`, `src/intersection.rs`: geometric queries
+- `src/projection.rs`, `src/projection_windows.rs`: point projection
+- `src/intersection.rs`, `src/bounding_triangle.rs`: curve intersection
 - `src/biarc.rs`: balanced biarcs and biarc splines
 - `src/aabb.rs`: immutable spatial hierarchy and query traversal
 - `tests/`: public-API numerical regression tests
@@ -74,10 +75,12 @@ fixtures should be optional and testing-only.
 - [x] Initial point projection and nearest-point distance with bounded search.
 - [x] Initial isolated curve/curve intersections, with broad-phase pruning.
 - [x] Upstream geometry and biarc comparison fixtures.
-- [ ] Port the upstream specialized projection and intersection algorithms for broader difficult-case parity.
+- [x] Port the upstream specialized base-curve projection and tangent-triangle intersection algorithms.
+- [ ] Port offset-curve projection and intersection variants.
 - [x] Lazily cached, balanced AABB hierarchy for large composite curves.
 - [x] Best-first projection and dual-tree intersection pruning, with performance benchmarks.
-- [ ] Optional subarc-level indexing for unusually long or highly oscillatory individual curves.
+- [x] Subarc-level AABB indexing for individual curve intersections.
+- [ ] Consider caching subarc indices for repeated queries after upstream feature parity.
 
 ## Phase 5 — Release preparation
 

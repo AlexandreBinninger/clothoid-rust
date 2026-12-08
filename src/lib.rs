@@ -36,6 +36,7 @@
 mod aabb;
 mod arc_length;
 mod biarc;
+mod bounding_triangle;
 mod composite;
 mod curve;
 mod fit;
@@ -45,6 +46,7 @@ mod geometry;
 mod intersection;
 mod offset;
 mod projection;
+mod projection_windows;
 mod query;
 mod spline;
 

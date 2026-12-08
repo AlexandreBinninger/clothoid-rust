@@ -104,20 +104,23 @@ in Rust.
 
 ### Geometry and biarcs
 
-The pinned C++ adapter also provides 24 bounding-box/projection/offset
-cases, 81 balanced-biarc cases, and four isolated-intersection cases.
+The pinned C++ adapter also provides 64 bounding-box/projection/offset
+cases (including standard and quasi-circular projection), 81 balanced-biarc
+cases, and 20 isolated-intersection cases with multi-turn arcs.
 All corresponding Rust comparison tests pass:
 
-- Projection distance differences ≤ $8.89\times 10^{-16}$ on the tested cases.
-- ISO offset position differences ≤ $2.13\times 10^{-15}$.
+- Projection distance differences ≤ $9.33\times 10^{-15}$ on the tested cases.
+- ISO offset position differences ≤ $5.12\times 10^{-15}$.
 - Rust analytic boxes are contained in the upstream conservative boxes
   within rounding tolerance (largest side gap approximately 0.00752).
 - Balanced biarc lengths and curvatures agree within $4.45\times 10^{-16}$.
-- Intersection parameters agree within $2.77\times 10^{-13}$.
+- Intersection parameters agree within $6.06\times 10^{-10}$.
 
 These results are specific to the frozen comparison corpus. The Rust
-query algorithms are initial independent adaptations and do not yet
-claim full upstream hard-case or performance parity.
+query algorithms now follow the upstream base-curve projection and
+tangent-triangle intersection methods; the explicit verification path
+and conservative chord fallback are retained. Full offset-query and
+performance parity are not yet claimed.
 
 ## Performance comparison
 
@@ -135,18 +138,28 @@ These are indicative timings, not a controlled compiler-level comparison.
 
 | Operation | Pinned C++ | Rust |
 | --- | ---: | ---: |
-| Near-straight position | 1,733 ns | 26 ns |
-| Moderate position | 77 ns | 176 ns |
-| Oscillatory position, no stationary point | 69 ns | 78 ns |
-| Oscillatory position, stationary point | 85 ns | 119 ns |
-| G¹ fitting | 574 ns | 568 ns |
-| G² fitting | 3,354 ns | 3,036 ns |
+| Near-straight position | 2,102 ns | 35 ns |
+| Moderate position | 124 ns | 239 ns |
+| Oscillatory position, no stationary point | 103 ns | 103 ns |
+| Oscillatory position, stationary point | 127 ns | 173 ns |
+| G¹ fitting | 861 ns | 827 ns |
+| G² fitting | 4,275 ns | 3,890 ns |
+| Ordinary clothoid projection | 4.10 µs | 21.94 µs |
+| Multi-turn projection | 1.89 µs | 4.36 µs |
+| Clothoid intersection (cold) | 121.90 µs | 667.53 µs |
 
 Rust additionally validates inputs and verifies the fitted endpoint
 before returning success. The G² solvers use different parameterizations
 and may produce different paths. The moderate-phase evaluator is still
 slower than upstream on this example, making it a candidate for further
 optimization rather than an area where performance parity is claimed.
+
+Projection and intersection now use the original authors' specialized
+methods. The benchmark uses identical input curves in both languages;
+the intersection case reconstructs both curves each iteration to include
+bounding-triangle index construction on both sides. Rust retains bounded
+fallbacks, and the query cases are still slower than the pinned C++
+reference. Further performance optimization can follow feature parity.
 
 For large composite curves, see the separate [AABB spatial benchmarks](spatial.md),
 which compare the Rust hierarchy against a cached linear broad phase.

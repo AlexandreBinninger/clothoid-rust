@@ -17,6 +17,15 @@ def cases():
     ]:
         for x, y in [(0, 0), (2, 1), (-1, 3), (5, -1)]:
             yield "Q", list(curve) + [x, y, 0.37*curve[-1], 0.2]
+    # Standard and quasi-circular projection regions, with either sign,
+    # reversed curvature growth, inflections and several complete turns.
+    for k, dk, length in [
+        (0, 1, 4), (0, -1, 4), (0.5, 0.5, 8), (-4, 0.8, 10),
+        (3, -0.5, 6), (4, 0.25, 20), (-4, -0.25, 20),
+        (-12, 0.2, 15), (12, 0.2, 15), (-2, 0.7, 25),
+    ]:
+        for x, y in [(0.4, 0.8), (1.0, 1.0), (-0.5, 0.2), (2., -1.)]:
+            yield "Q", [0.2, -0.1, 0.3, k, dk, length, x, y, 0.37*length, 0.2]
     for i in range(-4, 5):
         for j in range(-4, 5):
             yield "B", [0, 0, 0.5*i, 1, 0, 0.5*j]
@@ -24,6 +33,15 @@ def cases():
     yield "I", [0,0,0,1,0,math.tau,-2,1,0,0,0,4]
     yield "I", [0,0,0,-0.1,0.2,4,1,-1,math.pi/2,0.2,-0.1,3]
     yield "I", [0,0,0,0.1,0.2,4,0,3,0,0.1,0.2,4]
+    # Transverse hits and disjoint pairs with rapidly varying curvature.
+    for k, dk, length in [(0, 0.8, 7), (-0.9, 0.8, 8), (3, 0.4, 9), (-3, -0.4, 9)]:
+        for x, y, th, kk, dd, ll in [
+            (0.3, -0.9, 1.4, -0.2, 0.15, 5),
+            (-0.7, 0.4, 0.2, 0.6, -0.2, 6),
+            (0.2, 0.6, -0.8, -1.0, 0.4, 7),
+            (3., 3., 0.2, 0.5, 0.2, 4),
+        ]:
+            yield "I", [0, 0, 0.2, k, dk, length, x, y, th, kk, dd, ll]
 
 
 def main(runner):

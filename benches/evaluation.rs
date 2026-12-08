@@ -1,5 +1,5 @@
 //! Reproducible dependency-free benchmark. Run with cargo bench --bench evaluation.
-use clothoid::{Clothoid, CurveSample, Pose, fit_g2};
+use clothoid::{Clothoid, CurveSample, Point, Pose, fit_g2};
 use std::{hint::black_box, time::Instant};
 
 fn measure(mut f: impl FnMut(), iterations: u32) -> f64 {
@@ -64,4 +64,28 @@ fn main() {
         10_000,
     );
     println!("{:36} {ns:12.1} ns/op", "G2 fitting");
+
+    for (name, k, dk, length) in [
+        ("Clothoid projection", -0.2, 0.15, 7.),
+        ("Multi-turn projection", 4., 0.25, 20.),
+    ] {
+        let curve = Clothoid::new(Pose::new(0.2, -0.1, 0.3), k, dk, length).unwrap();
+        let ns = measure(
+            || {
+                black_box(black_box(&curve).project(Point::new(0.4, 0.8)).unwrap());
+            },
+            2_000,
+        );
+        println!("{name:36} {ns:12.1} ns/op");
+    }
+    let ns = measure(
+        || {
+            // Rebuild both curves to include triangle-index construction.
+            let a = Clothoid::new(Pose::new(0., 0., 0.2), 0., 0.8, 7.).unwrap();
+            let b = Clothoid::new(Pose::new(0.3, -0.9, 1.4), -0.2, 0.15, 5.).unwrap();
+            black_box(black_box(&a).intersections(black_box(&b)).unwrap());
+        },
+        1_000,
+    );
+    println!("{:36} {ns:12.1} ns/op", "Clothoid intersection (cold)");
 }
