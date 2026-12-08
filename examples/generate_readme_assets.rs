@@ -1,7 +1,9 @@
-//! Regenerate the README's vector illustrations using the actual Rust port.
+//! Regenerate the README and technical documentation vector illustrations.
 //! Run from the repository root: cargo run --example generate_readme_assets
 
-use clothoid::{ArcLengthCurve, Clothoid, ClothoidSpline, Point, Pose};
+use clothoid::{
+    ArcLengthCurve, BoundingBox, Clothoid, ClothoidSpline, CurveSample, Point, Pose, fit_g2,
+};
 use std::{f64::consts::PI, fmt::Write, fs};
 
 const ORANGE: &str = "#ff8c4b";
@@ -423,11 +425,785 @@ fn showcase() -> String {
     out
 }
 
+fn figure(width: u32, height: u32, title: &str, desc: &str) -> String {
+    let mut out = svg_header(width, height, title, desc);
+    write!(out,r#"<rect width="{width}" height="{height}" rx="16" fill="{BG}"/><g font-family="system-ui, -apple-system, BlinkMacSystemFont, sans-serif">"#).unwrap();
+    out
+}
+
+fn finish(mut out: String) -> String {
+    out.push_str("</g></svg>\n");
+    out
+}
+
+fn fresnel_regimes() -> String {
+    let mut out = figure(
+        900,
+        278,
+        "Three numerical regimes",
+        "Cosine integrands for a small phase, a moderate phase and an oscillatory quadratic phase. The last curve slows its oscillation at a stationary point.",
+    );
+    for (i, title, subtitle, q, b, color) in [
+        (0, "Small phase", "Taylor expansion", 2e-5, 4e-5, TEAL),
+        (
+            1,
+            "Moderate phase",
+            "Gauss–Legendre quadrature",
+            5.,
+            3.,
+            ORANGE,
+        ),
+        (
+            2,
+            "Oscillatory phase",
+            "Endpoint + stationary contributions",
+            200.,
+            -200.,
+            TEAL,
+        ),
+    ] {
+        let x = 20. + i as f64 * 294.;
+        write!(out,r#"<rect x="{x}" y="18" width="272" height="242" rx="12" fill="rgb(25,53,61)" stroke="{GRID}"/>"#).unwrap();
+        text(
+            &mut out,
+            x + 15.,
+            47.,
+            title,
+            20.,
+            INK,
+            r#"font-weight="700""#,
+        );
+        text(&mut out, x + 15., 69., subtitle, 13., MUTED, "");
+        let map = |p: Point| Point::new(x + 25. + 222. * p.x, 153. - 51. * p.y);
+        for y in [-1., 0., 1.] {
+            line(
+                &mut out,
+                map(Point::new(0., y)),
+                map(Point::new(1., y)),
+                GRID,
+                1.,
+                r#"stroke-dasharray="4 5""#,
+            );
+        }
+        if i == 2 {
+            let sx = map(Point::new(0.5, 0.)).x;
+            line(
+                &mut out,
+                Point::new(sx, 90.),
+                Point::new(sx, 211.),
+                MUTED,
+                1.2,
+                r#"stroke-dasharray="4 4""#,
+            );
+            text(
+                &mut out,
+                sx,
+                226.,
+                "t* = ½",
+                13.,
+                INK,
+                r#"text-anchor="middle""#,
+            );
+        }
+        let points: Vec<_> = (0..=900)
+            .map(|j| {
+                let t = j as f64 / 900.;
+                Point::new(t, (q * t * t + b * t).cos())
+            })
+            .collect();
+        stroke_path(&mut out, &points, map, color, 2.7, "");
+        text(&mut out, x + 21., 226., "0", 13., MUTED, "");
+        text(&mut out, x + 244., 226., "1", 13., MUTED, "");
+        text(&mut out, x + 252., 210., "t", 13., MUTED, "");
+        let note = match i {
+            0 => "Almost constant integrand",
+            1 => "Bounded phase change",
+            _ => "Oscillations slow near t*",
+        };
+        text(&mut out, x + 15., 247., note, 13., MUTED, "");
+    }
+    finish(out)
+}
+
+fn state_path(curve: &impl ArcLengthCurve, n: usize) -> Vec<Point> {
+    (0..=n)
+        .map(|i| {
+            let t = i as f64 / n as f64;
+            Point::new(t, curve.curvature_at(t * curve.length()).unwrap())
+        })
+        .collect()
+}
+
+fn hermite_fitting() -> String {
+    let start = Pose::new(0., 0., 0.);
+    let end = Pose::new(4., 2., 0.8);
+    let g1 = Clothoid::fit_g1(start, end).unwrap();
+    let g2 = fit_g2(
+        CurveSample {
+            pose: start,
+            curvature: 0.,
+        },
+        CurveSample {
+            pose: end,
+            curvature: 0.,
+        },
+    )
+    .unwrap();
+    let p1 = sample(&g1, 250);
+    let p2 = sample(&g2, 250);
+    let mut range = p1.clone();
+    range.extend(p2.iter().copied());
+    let mut out = figure(
+        900,
+        430,
+        "G1 and G2 Hermite interpolation",
+        "Two curves with identical endpoint poses. A single clothoid has a linear curvature profile; three clothoids achieve specified zero endpoint curvatures with continuous piecewise-linear curvature.",
+    );
+    let k1 = state_path(&g1, 150);
+    let k2 = state_path(&g2, 180);
+    let ymin = k1.iter().chain(&k2).map(|p| p.y).fold(0.0_f64, f64::min);
+    let ymax = k1.iter().chain(&k2).map(|p| p.y).fold(0.0_f64, f64::max);
+    let kmax = (ymax - ymin).max(0.01);
+    for (x, title, sub) in [
+        (22., "G¹ — one clothoid", "Position + tangent"),
+        (
+            462.,
+            "G² — three clothoids",
+            "Position + tangent + curvature",
+        ),
+    ] {
+        write!(out,r#"<rect x="{x}" y="18" width="416" height="394" rx="12" fill="rgb(25,53,61)" stroke="{GRID}"/>"#).unwrap();
+        text(
+            &mut out,
+            x + 16.,
+            47.,
+            title,
+            22.,
+            INK,
+            r#"font-weight="700""#,
+        );
+        text(&mut out, x + 16., 71., sub, 14., MUTED, "");
+        let m = Mapping::new(&range, x + 35., 86., 346., 146.);
+        let is_g2 = x > 100.;
+        if is_g2 {
+            for (j, arc) in g2.segments().iter().enumerate() {
+                let points = sample(arc, 120);
+                stroke_path(
+                    &mut out,
+                    &points,
+                    |p| m.map(p),
+                    if j == 1 { ORANGE } else { TEAL },
+                    4.7,
+                    "",
+                );
+                if j < 2 {
+                    dot(
+                        &mut out,
+                        m.map(arc.end().unwrap().pose.position),
+                        4.,
+                        INK,
+                        BG,
+                    );
+                }
+            }
+        } else {
+            stroke_path(&mut out, &p1, |p| m.map(p), ORANGE, 4.7, "");
+        }
+        for p in [start.position, end.position] {
+            dot(&mut out, m.map(p), 5., INK, BG);
+        }
+        text(
+            &mut out,
+            x + 16.,
+            263.,
+            "Curvature κ",
+            15.,
+            INK,
+            r#"font-weight="600""#,
+        );
+        let map = |p: Point| Point::new(x + 35. + 346. * p.x, 375. - 88. * (p.y - ymin) / kmax);
+        let zero = map(Point::new(0., 0.)).y;
+        line(
+            &mut out,
+            Point::new(x + 35., zero),
+            Point::new(x + 381., zero),
+            MUTED,
+            1.,
+            r#"stroke-dasharray="4 5""#,
+        );
+        text(&mut out, x + 18., zero + 5., "0", 12., MUTED, "");
+        if is_g2 {
+            let mut begin = 0.;
+            for (j, (arc, end_s)) in g2.segments().iter().zip(g2.segment_ends()).enumerate() {
+                let left = Point::new(begin / g2.length(), arc.initial_curvature());
+                let right =
+                    Point::new(end_s / g2.length(), arc.curvature_at(arc.length()).unwrap());
+                line(
+                    &mut out,
+                    map(left),
+                    map(right),
+                    if j == 1 { ORANGE } else { TEAL },
+                    3.8,
+                    "",
+                );
+                if j < 2 {
+                    let p = map(right);
+                    line(
+                        &mut out,
+                        Point::new(p.x, 280.),
+                        Point::new(p.x, 381.),
+                        GRID,
+                        1.,
+                        r#"stroke-dasharray="4 3""#,
+                    );
+                    dot(&mut out, p, 4., INK, BG);
+                }
+                begin = end_s;
+            }
+            for p in [Point::new(0., 0.), Point::new(1., 0.)] {
+                dot(&mut out, map(p), 4.5, INK, BG);
+            }
+        } else {
+            stroke_path(&mut out, &k1, map, ORANGE, 3.8, "");
+        }
+        text(&mut out, x + 35., 396., "0", 12., MUTED, "");
+        text(
+            &mut out,
+            x + 381.,
+            396.,
+            "1",
+            12.,
+            MUTED,
+            r#"text-anchor="end""#,
+        );
+        text(
+            &mut out,
+            x + 208.,
+            396.,
+            "s / L",
+            14.,
+            MUTED,
+            r#"text-anchor="middle""#,
+        );
+    }
+    finish(out)
+}
+
+fn spline_curvature() -> String {
+    let waypoints = [
+        Point::new(0., 0.),
+        Point::new(0.8, 0.4),
+        Point::new(2., 1.35),
+        Point::new(3.4, 0.7),
+        Point::new(4.5, -0.15),
+        Point::new(6., 0.5),
+    ];
+    let spline = ClothoidSpline::interpolate(&waypoints).unwrap();
+    let points = sample(&spline, 320);
+    let mut out = figure(
+        900,
+        412,
+        "A curvature-continuous natural spline",
+        "Six waypoints connected by five clothoids, with a piecewise-linear curvature graph whose values coincide at each join and are zero at both endpoints.",
+    );
+    text(
+        &mut out,
+        28.,
+        39.,
+        "One clothoid per waypoint interval",
+        24.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    text(
+        &mut out,
+        28.,
+        63.,
+        "A natural spline: curvature is zero at both ends",
+        15.,
+        MUTED,
+        "",
+    );
+    let m = Mapping::new(&points, 45., 76., 810., 148.);
+    for (i, segment) in spline.segments().iter().enumerate() {
+        let p = sample(segment, 100);
+        stroke_path(
+            &mut out,
+            &p,
+            |p| m.map(p),
+            if i % 2 == 0 { TEAL } else { ORANGE },
+            4.7,
+            "",
+        );
+    }
+    for (i, p) in waypoints.into_iter().enumerate() {
+        let q = m.map(p);
+        dot(&mut out, q, 5., INK, BG);
+        let label = match i {
+            0 => "P₀",
+            1 => "P₁",
+            2 => "P₂",
+            3 => "P₃",
+            4 => "P₄",
+            _ => "P₅",
+        };
+        text(
+            &mut out,
+            q.x,
+            q.y - 12.,
+            label,
+            15.,
+            INK,
+            r#"text-anchor="middle" font-weight="600""#,
+        );
+    }
+    line(
+        &mut out,
+        Point::new(28., 235.),
+        Point::new(872., 235.),
+        GRID,
+        1.2,
+        "",
+    );
+    text(
+        &mut out,
+        28.,
+        261.,
+        "Signed curvature κ(s)",
+        17.,
+        INK,
+        r#"font-weight="600""#,
+    );
+    let profile = state_path(&spline, 320);
+    let lo = profile.iter().map(|p| p.y).fold(0.0_f64, f64::min);
+    let hi = profile.iter().map(|p| p.y).fold(0.0_f64, f64::max);
+    let map = |p: Point| {
+        Point::new(
+            55. + 790. * p.x,
+            379. - 98. * (p.y - lo) / (hi - lo).max(0.01),
+        )
+    };
+    let zero = map(Point::new(0., 0.)).y;
+    line(
+        &mut out,
+        Point::new(55., zero),
+        Point::new(845., zero),
+        MUTED,
+        1.,
+        r#"stroke-dasharray="4 4""#,
+    );
+    text(&mut out, 31., zero + 4., "0", 13., MUTED, "");
+    let mut begin = 0.;
+    for (i, (seg, &end_s)) in spline
+        .segments()
+        .iter()
+        .zip(spline.as_composite().segment_ends())
+        .enumerate()
+    {
+        let a = map(Point::new(begin / spline.length(), seg.initial_curvature()));
+        let b = map(Point::new(
+            end_s / spline.length(),
+            seg.curvature_at(seg.length()).unwrap(),
+        ));
+        line(
+            &mut out,
+            Point::new(a.x, 273.),
+            Point::new(a.x, 384.),
+            GRID,
+            1.,
+            r#"stroke-dasharray="3 5""#,
+        );
+        line(
+            &mut out,
+            a,
+            b,
+            if i % 2 == 0 { TEAL } else { ORANGE },
+            4.2,
+            "",
+        );
+        dot(&mut out, a, 4., INK, BG);
+        dot(&mut out, b, 4., INK, BG);
+        begin = end_s;
+    }
+    text(&mut out, 55., 400., "0", 13., MUTED, "");
+    text(
+        &mut out,
+        450.,
+        400.,
+        "arc length s",
+        14.,
+        MUTED,
+        r#"text-anchor="middle""#,
+    );
+    text(
+        &mut out,
+        845.,
+        400.,
+        "L",
+        13.,
+        MUTED,
+        r#"text-anchor="end""#,
+    );
+    finish(out)
+}
+
+fn geometry_detail() -> String {
+    let c = Clothoid::new(Pose::new(0., 0., 0.12), -0.15, 0.18, 4.2).unwrap();
+    let p = sample(&c, 320);
+    let offset = c.offset(0.45).unwrap();
+    let po = sample(&offset, 320);
+    let q = c.offset_position_at(2., -0.8).unwrap();
+    let projection = c.project(q).unwrap();
+    let bbox = c.bounding_box().unwrap();
+    let mut range = p.clone();
+    range.extend(po.iter().copied());
+    range.extend([q, projection.point, bbox.min(), bbox.max()]);
+    let m = Mapping::new(&range, 40., 85., 520., 206.);
+    let mut out = figure(
+        900,
+        328,
+        "Geometric queries on a clothoid",
+        "The base curve, its axis-aligned box, the left-hand parallel curve, and a query point connected to its nearest point by a normal segment.",
+    );
+    text(
+        &mut out,
+        28.,
+        39.,
+        "One curve, many geometric operations",
+        24.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    text(
+        &mut out,
+        28.,
+        65.,
+        "ISO offset, projection and a tight bounding box",
+        15.,
+        MUTED,
+        "",
+    );
+    let b0 = m.map(Point::new(bbox.min().x, bbox.max().y));
+    let b1 = m.map(Point::new(bbox.max().x, bbox.min().y));
+    write!(out,r#"<rect x="{:.3}" y="{:.3}" width="{:.3}" height="{:.3}" fill="none" stroke="{MUTED}" stroke-width="1.5" stroke-dasharray="6 5"/>"#,b0.x,b0.y,b1.x-b0.x,b1.y-b0.y).unwrap();
+    stroke_path(&mut out, &p, |p| m.map(p), ORANGE, 5.1, "");
+    stroke_path(
+        &mut out,
+        &po,
+        |p| m.map(p),
+        TEAL,
+        4.,
+        r#"stroke-dasharray="8 5""#,
+    );
+    let a = m.map(projection.point);
+    let b = m.map(q);
+    line(&mut out, a, b, INK, 1.8, r#"stroke-dasharray="4 4""#);
+    dot(&mut out, a, 5., INK, BG);
+    dot(&mut out, b, 5.5, BG, INK);
+    text(
+        &mut out,
+        b.x + 13.,
+        b.y + 7.,
+        "q",
+        16.,
+        INK,
+        r#"font-weight="600""#,
+    );
+    text(&mut out, a.x + 11., a.y - 12., "r(s*)", 15., INK, "");
+    line(
+        &mut out,
+        Point::new(590., 76.),
+        Point::new(590., 304.),
+        GRID,
+        1.2,
+        "",
+    );
+    for (y, title, color, dash) in [
+        (100., "Base clothoid  r(s)", ORANGE, ""),
+        (
+            146.,
+            "Left offset  r_d(s)",
+            TEAL,
+            r#"stroke-dasharray="7 4""#,
+        ),
+        (192., "AABB", MUTED, r#"stroke-dasharray="6 5""#),
+        (
+            238.,
+            "Projection distance",
+            INK,
+            r#"stroke-dasharray="4 4""#,
+        ),
+    ] {
+        line(
+            &mut out,
+            Point::new(614., y),
+            Point::new(655., y),
+            color,
+            3.,
+            dash,
+        );
+        text(&mut out, 669., y + 5., title, 16., INK, "");
+    }
+    dot(&mut out, Point::new(634., 281.), 4.5, BG, INK);
+    text(&mut out, 669., 286., "Query point", 16., INK, "");
+    finish(out)
+}
+
+fn bbox_outline(
+    out: &mut String,
+    b: BoundingBox,
+    m: Mapping,
+    stroke: (&str, f64, &str),
+    interior: (&str, f64),
+) {
+    let (color, width, dash) = stroke;
+    let (fill, opacity) = interior;
+    let a = m.map(Point::new(b.min().x, b.max().y));
+    let c = m.map(Point::new(b.max().x, b.min().y));
+    write!(out,r#"<rect x="{:.3}" y="{:.3}" width="{:.3}" height="{:.3}" fill="{fill}" fill-opacity="{opacity}" stroke="{color}" stroke-width="{width}" {dash}/>"#,a.x,a.y,c.x-a.x,c.y-a.y).unwrap();
+}
+
+fn aabb_hierarchy() -> String {
+    let points: Vec<_> = (0..=16)
+        .map(|i| Point::new(i as f64, 1.6 * (i as f64 * 0.42).sin()))
+        .collect();
+    let spline = ClothoidSpline::interpolate(&points).unwrap();
+    let curve = spline.as_composite();
+    assert_eq!(curve.segments().len(), 16);
+    let boxes: Vec<_> = curve
+        .segments()
+        .iter()
+        .map(|s| s.bounding_box().unwrap())
+        .collect();
+    let tree = curve.spatial_index().unwrap();
+    let range = BoundingBox::new(Point::new(9.1, -2.0), Point::new(10.8, 2.0)).unwrap();
+    let hits = tree.query(&range);
+    let p = sample(&spline, 300);
+    let mut extent = p.clone();
+    extent.extend([range.min(), range.max()]);
+    let m = Mapping::new(&extent, 26., 95., 466., 166.);
+    let mut out = figure(
+        900,
+        350,
+        "AABB hierarchy and query pruning",
+        "A spline with sixteen segments split into four spatial leaves. A query intersects one leaf; its branch is highlighted and other branches are muted.",
+    );
+    text(
+        &mut out,
+        26.,
+        37.,
+        "Spatial bounds",
+        23.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    text(
+        &mut out,
+        26.,
+        62.,
+        "16 clothoid segments; four leaves",
+        15.,
+        MUTED,
+        "",
+    );
+    text(
+        &mut out,
+        527.,
+        37.,
+        "Median-split hierarchy",
+        23.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    text(
+        &mut out,
+        527.,
+        62.,
+        "Explore only overlapping branches",
+        14.,
+        MUTED,
+        "",
+    );
+    line(
+        &mut out,
+        Point::new(506., 24.),
+        Point::new(506., 326.),
+        GRID,
+        1.3,
+        "",
+    );
+    let groups: Vec<_> = boxes
+        .chunks(4)
+        .map(|b| b[1..].iter().fold(b[0], |a, b| a.union(b)))
+        .collect();
+    bbox_outline(
+        &mut out,
+        tree.bounding_box().unwrap(),
+        m,
+        (MUTED, 1.1, r#"stroke-dasharray="5 5""#),
+        ("none", 0.),
+    );
+    for (i, group) in groups.iter().enumerate() {
+        let active = group.intersects(&range);
+        bbox_outline(
+            &mut out,
+            *group,
+            m,
+            (if active { TEAL } else { "#668087" }, 1.7, ""),
+            (if active { TEAL } else { "#668087" }, 0.08),
+        );
+        let center = Point::new((group.min().x + group.max().x) / 2., group.min().y);
+        let q = m.map(center);
+        let label = format!("{}–{}", i * 4, i * 4 + 3);
+        text(
+            &mut out,
+            q.x,
+            if active {
+                q.y.max(m.map(range.min()).y) + 18.
+            } else {
+                q.y + 18.
+            },
+            &label,
+            13.,
+            MUTED,
+            r#"text-anchor="middle""#,
+        );
+    }
+    bbox_outline(&mut out, range, m, (ORANGE, 2., ""), (ORANGE, 0.16));
+    let upper = m.map(Point::new(
+        (range.min().x + range.max().x) / 2.,
+        range.max().y,
+    ));
+    text(
+        &mut out,
+        upper.x,
+        upper.y - 8.,
+        "query",
+        13.,
+        ORANGE,
+        r#"text-anchor="middle""#,
+    );
+    for (i, seg) in curve.segments().iter().enumerate() {
+        stroke_path(
+            &mut out,
+            &sample(seg, 50),
+            |p| m.map(p),
+            if hits.contains(&i) { ORANGE } else { TEAL },
+            if hits.contains(&i) { 5.2 } else { 3.3 },
+            "",
+        );
+    }
+    for p in points {
+        dot(&mut out, m.map(p), 2.7, INK, BG);
+    }
+    let label = format!("Region query: {} candidate segments", hits.len());
+    text(
+        &mut out,
+        26.,
+        304.,
+        &label,
+        15.,
+        INK,
+        r#"font-weight="600""#,
+    );
+    text(
+        &mut out,
+        26.,
+        325.,
+        "Orange = query region &amp; candidate arcs",
+        13.,
+        MUTED,
+        "",
+    );
+
+    let root = Point::new(703., 100.);
+    let middle = [Point::new(606., 170.), Point::new(800., 170.)];
+    let leaves = [
+        Point::new(551., 247.),
+        Point::new(650., 247.),
+        Point::new(749., 247.),
+        Point::new(848., 247.),
+    ];
+    let active: Vec<_> = groups.iter().map(|b| b.intersects(&range)).collect();
+    let mid_active = [active[0] || active[1], active[2] || active[3]];
+    for (i, p) in middle.iter().enumerate() {
+        line(
+            &mut out,
+            Point::new(root.x, root.y + 17.),
+            Point::new(p.x, p.y - 17.),
+            if mid_active[i] { TEAL } else { GRID },
+            2.,
+            "",
+        );
+        for j in 0..2 {
+            let leaf = leaves[i * 2 + j];
+            line(
+                &mut out,
+                Point::new(p.x, p.y + 17.),
+                Point::new(leaf.x, leaf.y - 17.),
+                if active[i * 2 + j] { TEAL } else { GRID },
+                2.,
+                "",
+            );
+        }
+    }
+    let node = |out: &mut String, p: Point, label: &str, w: f64, is_active: bool| {
+        let fill = if is_active { "#255451" } else { "#203d44" };
+        let stroke = if is_active { TEAL } else { GRID };
+        write!(out,r#"<rect x="{:.1}" y="{:.1}" width="{w}" height="34" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="1.6"/>"#,p.x-w/2.,p.y-17.).unwrap();
+        text(
+            out,
+            p.x,
+            p.y + 5.,
+            label,
+            14.,
+            if is_active { INK } else { MUTED },
+            r#"text-anchor="middle" font-weight="600""#,
+        );
+    };
+    node(&mut out, root, "0–15", 88., true);
+    node(&mut out, middle[0], "0–7", 76., mid_active[0]);
+    node(&mut out, middle[1], "8–15", 76., mid_active[1]);
+    for (i, p) in leaves.into_iter().enumerate() {
+        node(
+            &mut out,
+            p,
+            &format!("{}–{}", i * 4, i * 4 + 3),
+            72.,
+            active[i],
+        );
+    }
+    line(
+        &mut out,
+        Point::new(533., 308.),
+        Point::new(556., 308.),
+        TEAL,
+        3.,
+        "",
+    );
+    text(&mut out, 565., 313., "Explore", 14., INK, "");
+    line(
+        &mut out,
+        Point::new(666., 308.),
+        Point::new(689., 308.),
+        GRID,
+        3.,
+        "",
+    );
+    text(&mut out, 699., 313., "Prune", 14., MUTED, "");
+    finish(out)
+}
+
 fn main() -> std::io::Result<()> {
     fs::create_dir_all("docs/assets")?;
     fs::write("docs/assets/clothoid-logo.svg", logo())?;
     fs::write("docs/assets/euler-spiral.svg", euler_diagram())?;
     fs::write("docs/assets/curve-examples.svg", showcase())?;
-    println!("Regenerated README SVG assets.");
+    fs::write("docs/assets/fresnel-regimes.svg", fresnel_regimes())?;
+    fs::write("docs/assets/hermite-fitting.svg", hermite_fitting())?;
+    fs::write("docs/assets/spline-curvature.svg", spline_curvature())?;
+    fs::write("docs/assets/geometry-detail.svg", geometry_detail())?;
+    fs::write("docs/assets/aabb-hierarchy.svg", aabb_hierarchy())?;
+    println!("Regenerated README and technical documentation SVG assets.");
     Ok(())
 }

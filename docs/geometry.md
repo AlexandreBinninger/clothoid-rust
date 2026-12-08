@@ -10,6 +10,11 @@ and API parity is still a goal.
 
 ## Transformations and trimming
 
+![A clothoid with its axis-aligned bounding box, left-hand parallel offset and point projection](assets/geometry-detail.svg)
+
+*The same base curve supports geometric operations, proximity queries
+and derived parallel curves.*
+
 Clothoids and composite curves expose non-mutating methods:
 
 ```rust
@@ -22,11 +27,22 @@ let c = c.scaled(2., Point::default()).unwrap();
 let (left, right) = c.split_at(3.).unwrap();
 ```
 
-Uniform scaling requires a positive factor f. Length changes by f,
-curvature by 1/f and curvature rate by 1/f². Rotation is
-counterclockwise about the supplied center. Trimming replaces the
-initial state by the sample at the lower parameter and preserves
-curvature rate. A single clothoid can have zero length; a composite
+Uniform scaling requires $f>0$. About a fixed point $\mathbf{c}$,
+the geometry and parameters transform as
+
+$$
+\begin{aligned}
+\widetilde{\mathbf r}(fs)
+&=\mathbf c+f\bigl(\mathbf r(s)-\mathbf c\bigr),\\
+\widetilde L&=fL,\qquad
+\widetilde\kappa_0=\frac{\kappa_0}{f},\qquad
+\widetilde\kappa'=\frac{\kappa'}{f^2}.
+\end{aligned}
+$$
+
+Rotation is counterclockwise about the supplied center. Trimming to
+$[s_a,s_b]$ replaces the initial state by the sample at $s_a$,
+preserves curvature rate and sets $\widetilde L=s_b-s_a$. A single clothoid can have zero length; a composite
 requires a nonempty interval. Composite transformations validate
 continuity again, and spline transformations retain the original
 waypoint structure and update their global arc-length parameters.
@@ -38,9 +54,14 @@ For other composite curve types, use their `as_composite` API.
 `min()`, `max()`, `width()`, `height()`, inclusive containment,
 box intersection, union, expansion and point-distance operations.
 
-The derivative of each coordinate is a sine or cosine of heading.
-Interior coordinate extrema therefore occur at headings that are
-multiples of π/2. Split at any inflection, so heading and absolute
+The tangent is the derivative of position:
+
+$$
+x'(s)=\cos\theta(s),\qquad y'(s)=\sin\theta(s).
+$$
+
+Interior coordinate extrema therefore occur at the cardinal headings
+$\theta(s)=m\pi/2$, $m\in\mathbb Z$. Split at any inflection, so heading and absolute
 curvature vary monotonically on each interval. Between successive
 extrema of the same type, the integral over a full turn has a fixed
 sign because the reciprocal of absolute curvature is monotone.
@@ -58,7 +79,7 @@ Composite boxes are unions of segment boxes.
 ## Parallel offsets
 
 The ISO convention of the original library is used: a positive
-offset d is to the left of the traversal.
+offset $d$ is to the left of the traversal.
 
 ```rust
 let p = c.offset_position_at(1., 0.2).unwrap(); // base arc length
@@ -66,19 +87,34 @@ let offset = c.offset(0.2).unwrap();
 let p = offset.position_at(offset.length() / 2.).unwrap(); // offset arc length
 ```
 
-The offset position is r_d(s)=r(s)+d*N(s), where N is the left
-unit normal. Its derivative with respect to base arc length is
-(1-d*kappa)*T(s). The offset generally is **not a clothoid**.
+With unit tangent $\mathbf T(s)$ and left normal $\mathbf N(s)$,
 
-`OffsetCurve` and `CompositeOffsetCurve` represent regular offsets
-parameterized by their own arc length. The speed |1-d*kappa| is
-linear on each regular segment. Integrating and inverting that
-speed gives an analytical arc-length mapping. Curvature is
-kappa/|1-d*kappa|, and the tangent reverses if 1-d*kappa is negative.
+$$
+\mathbf r_d(s)=\mathbf r(s)+d\mathbf N(s),\qquad
+\mathbf r_d'(s)=\bigl(1-d\kappa(s)\bigr)\mathbf T(s).
+$$
+
+The offset generally is **not a clothoid**. `OffsetCurve` and
+`CompositeOffsetCurve` represent regular offsets parameterized
+by their own arc length
+
+$$
+s_d(s)=\int_0^s \lvert1-d\kappa(t)\rvert\,\mathrm{d}t.
+$$
+
+This speed is linear on each regular segment, so the mapping can be
+integrated and inverted analytically. Signed curvature, measured
+along the resulting traversal, is
+
+$$
+\kappa_d(s_d(s))=\frac{\kappa(s)}{\lvert1-d\kappa(s)\rvert}.
+$$
+
+The tangent reverses if $1-d\kappa(s)<0$.
 Offsets with a cusp or numerically collapsed speed return
 `Error::SingularOffset`; unrestricted base-parameter position
 evaluation remains available. Composite offset joins are validated
-for position and tangent. G0 corners and orientation flips require
+for position and tangent. $G^0$ corners and orientation flips require
 separate corner treatments and are not silently connected.
 
 ## Closest-point projection and distance
@@ -88,20 +124,40 @@ let projection = c.project(Point::new(2., 1.)).unwrap();
 println!("s={}, distance={}", projection.s, projection.distance);
 ```
 
-The projection contains the global curve parameter, point, Euclidean
-distance and signed left-normal component of the displacement.
-Endpoint minimizers need not be orthogonal.
+Given a query point $\mathbf q$, projection minimizes distance over
+the finite arc:
+
+$$
+s_* \in \operatorname*{arg\,min}_{0\le s\le L}
+\lVert\mathbf r(s)-\mathbf q\rVert_2.
+$$
+
+The result includes the global parameter $s_*$, the point
+$\mathbf r(s_*)$, Euclidean distance and signed left-normal
+component of the displacement. Endpoint minimizers need not be
+orthogonal.
 
 Lines and ordinary circular arcs have analytical solutions.
 For general clothoids this initial port uses a bounded global
-branch-and-bound search with local refinement. For an arc interval
-of length h and maximum absolute curvature K, the departure from
-its linearly parameterized chord is at most K*h²/8; the arc-length
-triangle bound h/2 is also valid. These bounds give conservative
-distance lower bounds. Newton refinement solves
-(r(s)-q)·T(s)=0 for candidate interior minimizers.
+branch-and-bound search with local refinement. For an interval of
+length $h$ and maximum absolute curvature $K$, its deviation from
+the linearly parameterized chord $\boldsymbol{\ell}(s)$ satisfies
 
-The default distance tolerance is 1e-10 times curve length,
+$$
+\lVert\mathbf r(s)-\boldsymbol{\ell}(s)\rVert_2
+\le \min\!\left(\frac{Kh^2}{8},\frac{h}{2}\right).
+$$
+
+These geometric bounds give conservative distance lower bounds.
+Newton refinement solves the orthogonality equation
+
+$$
+\bigl(\mathbf r(s)-\mathbf q\bigr)\cdot\mathbf T(s)=0
+$$
+
+for candidate interior minimizers.
+
+The default distance tolerance is $10^{-10}L$,
 subject to a floating-point allowance. The explicit
 `project_with_tolerance` accepts a positive absolute tolerance.
 A bounded search returns `QueryLimit` if it cannot resolve the
@@ -124,14 +180,21 @@ circle-circle intersections have analytical special cases;
 line-clothoid contacts are isolated by monotone signed-distance
 intervals. For two general arcs, conservative chord boxes and
 chord distance prune parameter rectangles. Newton refinement
-solves the two position equations. Small tangent cones certify
+solves the two position equations
+
+$$
+\mathbf r_1(s)=\mathbf r_2(t),
+\qquad (s,t)\in[0,L_1]\times[0,L_2].
+$$
+
+Small tangent cones certify
 uniqueness for ordinary transverse contacts; subdivision also
 supports tangential contacts at a coarser parameter resolution.
 
-The tolerance is spatial (default 1e-10 times the larger curve
-length). Near contacts within that tolerance can be accepted;
-closely spaced tangencies may merge at a sqrt(tolerance*length)
-parameter scale. Distinct visits at different curve parameters
+The tolerance is spatial (default
+$\varepsilon=10^{-10}\max(L_1,L_2)$). Near contacts within that
+tolerance can be accepted; closely spaced tangencies may merge
+at a parameter scale of $\sqrt{\varepsilon\max(L_1,L_2)}$. Distinct visits at different curve parameters
 are retained. Detected overlaps return `NonIsolatedIntersection`
 because they are not isolated points. Difficult, near-coincident,
 or extremely oscillatory queries can reach `QueryLimit`. This is
@@ -148,16 +211,23 @@ implementation, API and measured performance on large splines.
 
 `Biarc::fit_g1(start,end)` implements the balanced equal-chord
 construction from Bertolazzi and Frego's 2019 biarc paper. In the
-chord frame the common tangent angle is the negative mean of the
-endpoint angles. The two circular chord lengths are equal; their
-lengths and signed curvatures follow from stable sinc formulas.
+chord frame, let $\phi_0$ and $\phi_1$ be the endpoint angles.
+The join tangent $\phi_*$ and equal chord length $d_c$ are
+
+$$
+\phi_*=-\frac{\phi_0+\phi_1}{2},\qquad
+d_c=\frac{D}{2\cos((\phi_0-\phi_1)/4)},
+$$
+
+where $D$ is the overall chord length. Arc lengths and signed
+curvatures follow from stable sinc formulas.
 The result is validated at the endpoint and join. Some degenerate
 backward directions have no finite balanced solution and return
 an error.
 
 `BiarcSpline::from_poses` joins biarcs through explicit tangent
 poses; `interpolate` estimates tangents from adjacent chord
-directions. It is an initial G¹ interpolation implementation, not
+directions. It is an initial $G^1$ interpolation implementation, not
 the complete variational biarc-spline optimization from the
 original project.
 

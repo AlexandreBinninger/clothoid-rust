@@ -47,16 +47,16 @@ outputs for offline regression tests. The adapter source is in
 The same 418 cases are evaluated by Rust, the upstream scalar and
 three-moment overloads, and an independent 100-decimal-digit mpmath
 reference. Errors are complex absolute magnitudes. The ordinary subset
-(175 cases) has |a|, |b| <= 100.
+(175 cases) has $\lvert a\rvert,\lvert b\rvert\le100$.
 
 | Metric | Rust | Pinned C++ |
 | --- | ---: | ---: |
-| Worst absolute error, ordinary subset (all moments) | 4.44e-16 | 2.09e-10 |
-| Worst absolute error, full grid (all moments, finite outputs) | 9.65e-16 | 1.82e41 |
+| Worst absolute error, ordinary subset (all moments) | $4.44\times 10^{-16}$ | $2.09\times 10^{-10}$ |
+| Worst absolute error, full grid (all moments, finite outputs) | $9.65\times 10^{-16}$ | $1.82\times 10^{41}$ |
 | Non-finite or failed outputs, full grid | 0/418 | 17/418 |
 
 The upstream scalar overload had a much smaller worst absolute error
-(5.63e-14 ordinary, 1.25e-8 on the full grid) than its moment overload.
+($5.63\times 10^{-14}$ ordinary, $1.25\times 10^{-8}$ on the full grid) than its moment overload.
 The very large moment errors and failed outputs occur on stress inputs,
 including large linear phase and nearly linear nonstationary cases.
 These are results for this pinned revision and test corpus, not a
@@ -69,21 +69,21 @@ the authority when the implementations disagree.
 
 - 293/293 Rust fits satisfy their endpoint constraints.
 - 225 cases on the same angle branch agree with C++ parameters; the
-  largest normalized length difference is 1.56e-14.
+  largest normalized length difference is $1.56\times 10^{-14}$.
 - 68 seam or exact-angle-tie cases are checked for endpoint validity,
   not identical parameters, because the branch policy deliberately differs.
 - 2 upstream builds report success but miss the endpoint (opposing
-  representations +pi and -pi of the same backward tangent).
-- The worst Rust normalized endpoint error is 5.07e-14.
-- An additional Rust-only 65x65 angle grid (4,225 cases) covers the
+  representations $+\pi$ and $-\pi$ of the same backward tangent).
+- The worst Rust normalized endpoint error is $5.07\times 10^{-14}$.
+- An additional Rust-only $65\times65$ angle grid (4,225 cases) covers the
   complete angle range, including the seam.
 
 ### G² Hermite fitting
 
 - All 82 reference inputs fit successfully in both implementations.
-- The worst Rust normalized endpoint error is 4.90e-13. All joins
+- The worst Rust normalized endpoint error is $4.90\times 10^{-13}$. All joins
   share exactly the same stored position, heading and curvature.
-- Upstream's worst normalized join residual is 4.05e-11 across
+- Upstream's worst normalized join residual is $4.05\times 10^{-11}$ across
   position, heading and curvature in these cases.
 - Shapes are not expected to be equal. The maximum observed Rust/C++
   length ratio is approximately 1.465. Further optimization of G²
@@ -96,9 +96,9 @@ clamped (P1-type) or periodic (P2-type) boundary conditions, building
 on Bertolazzi and Frego's 2018 spline paper. The adapter directly
 calls upstream `ClothoidSplineG2::build_P1` and `build_P2` at the
 pinned revision. All 12 clamped and periodic test cases converge to
-matching single-arc splines; lengths agreed to approximately 2e-15
+matching single-arc splines; lengths agreed to approximately $2\times 10^{-15}$
 relative and the largest tangent discrepancy was approximately
-3.3e-14 radians on the tested machine. The natural boundary
+$3.3\times 10^{-14}$ radians on the tested machine. The natural boundary
 condition and explicit-state Hermite fallback are separately tested
 in Rust.
 
@@ -108,12 +108,12 @@ The pinned C++ adapter also provides 24 bounding-box/projection/offset
 cases, 81 balanced-biarc cases, and four isolated-intersection cases.
 All corresponding Rust comparison tests pass:
 
-- Projection distance differences ≤ 8.89e-16 on the tested cases.
-- ISO offset position differences ≤ 2.13e-15.
+- Projection distance differences ≤ $8.89\times 10^{-16}$ on the tested cases.
+- ISO offset position differences ≤ $2.13\times 10^{-15}$.
 - Rust analytic boxes are contained in the upstream conservative boxes
   within rounding tolerance (largest side gap approximately 0.00752).
-- Balanced biarc lengths and curvatures agree within 4.45e-16.
-- Intersection parameters agree within 2.77e-13.
+- Balanced biarc lengths and curvatures agree within $4.45\times 10^{-16}$.
+- Intersection parameters agree within $2.77\times 10^{-13}$.
 
 These results are specific to the frozen comparison corpus. The Rust
 query algorithms are initial independent adaptations and do not yet

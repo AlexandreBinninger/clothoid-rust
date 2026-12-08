@@ -73,6 +73,12 @@ cargo run --example spatial_queries
 
 ## Construction and cache
 
+![A small clothoid spline grouped into bounding-box leaves, alongside a schematic tree with branches pruned for a query region](assets/aabb-hierarchy.svg)
+
+*Only overlapping branches need to be explored. The diagram uses
+16 spatially ordered segments and the same four-item leaf capacity
+as the implementation.*
+
 Each leaf retains at most four original segment bounding boxes.
 Internal nodes contain the union of their descendants. Construction
 splits the boxes at the median centroid along the axis with the
@@ -80,7 +86,8 @@ largest centroid spread. If centroids coincide, the original index
 breaks ties, so the tree stays balanced even for coincident boxes.
 
 The flat node array is immutable after construction. Construction
-requires O(n log n) work and O(n) storage; height is O(log n).
+requires $\mathcal{O}(n\log n)$ work and $\mathcal{O}(n)$ storage;
+height is $\mathcal{O}(\log n)$.
 The segment boxes are calculated using the geometric bounds
 described in [geometry.md](geometry.md), including their numerical
 rounding allowances.
@@ -96,9 +103,17 @@ or trimming creates a new composite, so it cannot reuse stale bounds.
 ### Point projection
 
 A priority queue explores nodes and individual boxes in increasing
-distance-lower-bound order. A segment projection provides a finite
-upper bound for the distance. Once the next bounding-box distance
-exceeds that upper bound, remaining nodes cannot improve the result.
+distance-lower-bound order. For an AABB $B$ enclosing a curve
+segment $C$, the query point $\mathbf q$ has a distance bound
+
+$$
+d(\mathbf q,B)\le d(\mathbf q,C).
+$$
+
+A segment projection supplies a valid upper bound $d_{\mathrm{best}}$
+on the minimum distance. Once the next box satisfies
+$d(\mathbf q,B)>d_{\mathrm{best}}$, remaining nodes cannot improve
+the result.
 
 At equal distances, the earlier global arc-length parameter wins.
 The narrow-phase projection algorithm and its distance tolerance
@@ -119,9 +134,9 @@ narrow-phase contacts because of different numerical tolerances.
 Global parameters and join deduplication remain unchanged.
 
 The tree makes ordinary spatially localized projection and intersection
-queries much cheaper. Worst-case work can still be linear for
-projection or quadratic for two trees whose boxes all overlap; the
-hierarchy does not claim uniformly sublinear behavior. This is a
+queries much cheaper. Worst-case work can still be $\mathcal{O}(n)$
+for projection or $\mathcal{O}(nm)$ for trees whose boxes all overlap;
+the hierarchy does not claim uniformly sublinear behavior. This is a
 segment-level index, not yet the upstream library's full hierarchy
 over subarc bounding primitives.
 

@@ -45,15 +45,32 @@ curve whose curvature changes linearly with distance along the curve.
 
 ![A two-sided Euler spiral showing negative and positive curvature, with a graph of curvature increasing linearly through zero](docs/assets/euler-spiral.svg)
 
-The defining equations are κ(s) = κ₀ + κ′s and
-θ(s) = θ₀ + κ₀s + κ′s²/2. Position is the integral of the unit tangent
-(cos θ(s), sin θ(s)). If κ′ = 0, the curve is a circular arc; if both κ₀
-and κ′ are zero, it is a straight segment. All three are represented by
-the same Rust type.
+The defining equations, for arc length $s \in [0,L]$, are
 
-G¹ interpolation matches positions and tangent directions; G² also
-matches curvature. Clothoid splines can therefore join curves smoothly
-without abrupt curvature changes.
+$$
+\begin{aligned}
+\kappa(s) &= \kappa_0 + \kappa' s, \\
+\theta(s) &= \theta_0 + \kappa_0 s + \frac{\kappa'}{2}s^2, \\
+\mathbf{r}(s) &= \mathbf{r}_0 + \int_0^s
+\begin{pmatrix}
+\cos\theta(t)\\
+\sin\theta(t)
+\end{pmatrix}\,\mathrm{d}t.
+\end{aligned}
+$$
+
+The nice part: changing $\kappa_0$ and $\kappa'$ gives you three curve
+families with a single Rust type.
+
+| Parameters | Curve |
+| --- | --- |
+| $\kappa_0 = \kappa' = 0$ | Straight segment |
+| $\kappa' = 0,\quad \kappa_0 \ne 0$ | Circular arc |
+| $\kappa' \ne 0$ | Clothoid |
+
+$G^1$ interpolation matches positions and tangent directions; $G^2$
+also matches curvature. Clothoid splines can therefore join curves
+smoothly without abrupt curvature changes.
 
 ## Quick start
 
@@ -94,9 +111,9 @@ fn main() -> Result<(), clothoid::Error> {
 | --- | --- |
 | **Curve primitives** | Clothoid, straight segment, circle arc, biarc; position, heading, curvature, tangent and normal |
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
-| **Hermite fitting** | G¹ single-clothoid fitting and G² three-clothoid fitting |
-| **Splines** | Multi-point G² natural, clamped and closed periodic splines; prescribed waypoint states; initial G¹ biarc splines |
-| **Composite curves** | Shared arc-length trait, validated G⁰/G¹/G² joins, binary-search segment lookup, reversal and cached AABB indexing |
+| **Hermite fitting** | $G^1$ single-clothoid fitting and $G^2$ three-clothoid fitting |
+| **Splines** | Multi-point $G^2$ natural, clamped and closed periodic splines; prescribed waypoint states; initial $G^1$ biarc splines |
+| **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
 | **Queries** | Closest-point projection, distance and isolated intersections accelerated by an AABB hierarchy |
 
@@ -186,8 +203,8 @@ See [numerical methods](docs/numerics.md) and the
 [upstream comparison report](docs/upstream-comparison.md) for measured
 accuracy, benchmarks, reproducibility and known limitations. The supported
 generalized Fresnel input domain is finite coefficients with
-|a| ≤ 2×10¹⁵ and |b| ≤ 10¹⁵, with the phase
-convention a t²/2 + b t + c.
+$\lvert a\rvert \le 2\times10^{15}$ and $\lvert b\rvert \le 10^{15}$,
+with phase convention $\frac{a}{2}t^2+bt+c$.
 
 ## Documentation
 
@@ -218,7 +235,8 @@ cargo bench --bench evaluation
 cargo bench --bench spatial
 ```
 
-The vector diagrams are generated directly from the Rust implementation.
+The vector diagrams in the README and technical guides are generated
+directly from the Rust implementation.
 To regenerate them, run `cargo run --example generate_readme_assets`.
 
 ---
