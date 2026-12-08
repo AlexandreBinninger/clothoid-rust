@@ -847,3 +847,115 @@ fn upstream_optimized_biarc_geometry_comparison() {
         "Optimized biarc geometry: {count} fixed-heading cases; max difference {max_difference:e}"
     );
 }
+
+#[test]
+fn upstream_singular_offset_projection_comparison() {
+    use clothoid::Point;
+    let mut count = 0;
+    let mut max_position_error = 0.0_f64;
+    let mut max_improvement = 0.0_f64;
+    let mut improved = 0;
+    for line in include_str!("data/upstream_singular_offset_projection.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        let base = Clothoid::new(
+            Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+            f(&v, 3),
+            f(&v, 4),
+            f(&v, 5),
+        )
+        .unwrap();
+        let offset = base.offset_with_cusps(f(&v, 6)).unwrap();
+        let query = Point::new(f(&v, 7), f(&v, 8));
+        let mapped = offset
+            .offset_parameter(f(&v, 9).clamp(0., base.length()))
+            .unwrap();
+        let p = offset.position_at(mapped).unwrap();
+        let error = (p.x - f(&v, 13)).hypot(p.y - f(&v, 14));
+        max_position_error = max_position_error.max(error);
+        assert!(error < 1e-10, "offset evaluation error {v:?}");
+        let reference_distance = (p.x - query.x).hypot(p.y - query.y);
+        let projection = offset.project_with_tolerance(query, 1e-10).unwrap();
+        assert!(
+            projection.distance <= reference_distance + 1e-9,
+            "singular projection {v:?}: {projection:?}"
+        );
+        let improvement = reference_distance - projection.distance;
+        max_improvement = max_improvement.max(improvement);
+        if improvement > 1e-9 {
+            improved += 1;
+        }
+        count += 1;
+    }
+    assert_eq!(count, 16);
+    println!(
+        "Singular offset projection: {count} cases; max position difference {max_position_error:e}; {improved} closer projections, max improvement {max_improvement:e}"
+    );
+}
+
+#[test]
+fn upstream_singular_offset_intersection_comparison() {
+    let mut count = 0;
+    let mut contacts = 0;
+    let mut max_difference = 0.0_f64;
+    for line in include_str!("data/upstream_singular_offset_intersections.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        let a = Clothoid::new(
+            Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+            f(&v, 3),
+            f(&v, 4),
+            f(&v, 5),
+        )
+        .unwrap()
+        .offset_with_cusps(f(&v, 6))
+        .unwrap();
+        let b = Clothoid::new(
+            Pose::new(f(&v, 7), f(&v, 8), f(&v, 9)),
+            f(&v, 10),
+            f(&v, 11),
+            f(&v, 12),
+        )
+        .unwrap()
+        .offset_with_cusps(f(&v, 13))
+        .unwrap();
+        let n = v[14].parse::<usize>().unwrap();
+        let flat: Vec<f64> = if n == 0 {
+            vec![]
+        } else {
+            v[15].split(';').map(|x| x.parse().unwrap()).collect()
+        };
+        assert_eq!(flat.len(), 2 * n);
+        let mut expected: Vec<(f64, f64)> = Vec::new();
+        for pair in flat.as_chunks::<2>().0 {
+            let s = a.offset_parameter(pair[0]).unwrap();
+            let t = b.offset_parameter(pair[1]).unwrap();
+            if !expected
+                .iter()
+                .any(|&(u, v)| (u - s).abs() < 1e-9 && (v - t).abs() < 1e-9)
+            {
+                expected.push((s, t));
+            }
+        }
+        let hits = a.intersections(&b).unwrap();
+        assert_eq!(hits.len(), expected.len(), "{v:?}: {hits:?}");
+        for (s, t) in expected {
+            let difference = hits
+                .iter()
+                .map(|h| (s - h.s).abs().max((t - h.other_s).abs()))
+                .fold(f64::INFINITY, f64::min);
+            assert!(difference < 1e-8);
+            max_difference = max_difference.max(difference);
+            contacts += 1;
+        }
+        count += 1;
+    }
+    assert_eq!(count, 5);
+    println!(
+        "Singular offset intersections: {count} cases, {contacts} distinct contacts; max parameter difference {max_difference:e}"
+    );
+}

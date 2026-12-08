@@ -34,6 +34,8 @@ pub struct Projection {
     pub distance: f64,
     /// Left-normal component of query minus projected point. At a boundary
     /// minimizer this need not equal the signed Euclidean distance.
+    /// At a singular offset join this uses a one-sided branch normal;
+    /// for a collapsed branch it uses the base start normal.
     pub lateral: f64,
 }
 
@@ -300,7 +302,7 @@ fn local_components(
     Ok((
         dot(r, Point::new(cos, sin)),
         dot(r, Point::new(-sin, cos)),
-        curve.curvature_at(c.s)?,
+        curve.query_curvature(c.s)?,
     ))
 }
 
@@ -410,14 +412,14 @@ fn refine(
         let (sin, cos) = curve.query_heading(c.s)?.sin_cos();
         let residual = diff(c.p, query);
         let f = dot(residual, Point::new(cos, sin));
-        let df = 1. + curve.curvature_at(c.s)? * dot(residual, Point::new(-sin, cos));
+        let df = 1. + curve.query_curvature(c.s)? * dot(residual, Point::new(-sin, cos));
         if !df.is_finite() || df <= 0.0 || !f.is_finite() {
             break;
         }
         let mut delta = circle_step(
             f,
             dot(residual, Point::new(-sin, cos)),
-            curve.curvature_at(c.s)?,
+            curve.query_curvature(c.s)?,
         );
         if !delta.is_finite() {
             delta = -f / df;
@@ -490,13 +492,13 @@ impl CompositeCurve {
 }
 
 impl OffsetCurve {
-    /// Nearest point on the regular offset. The result uses offset arc
+    /// Nearest point on the offset branch. The result uses offset arc
     /// length and the normal of the offset traversal, not base arc length.
     pub fn project(&self, point: Point) -> Result<Projection, Error> {
         self.project_impl(point, default_tolerance(self.length()), false)
     }
 
-    /// Verify the closest distance to the regular offset with an absolute
+    /// Verify the closest distance to the offset branch with an absolute
     /// spatial tolerance, subject to floating-point rounding.
     pub fn project_with_tolerance(
         &self,

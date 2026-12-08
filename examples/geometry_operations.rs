@@ -27,5 +27,15 @@ fn main() -> Result<(), clothoid::Error> {
         "Offset intersections: {:?}",
         parallel.intersections(&crossing.offset(0.)?)?
     );
+    // The regular API rejects singular offsets; opt in to the
+    // piecewise representation to retain cusp and collapsed geometry.
+    let base = Clothoid::new(Pose::default(), 0., 1., 2.)?;
+    let singular = base.offset_with_cusps(1.)?;
+    println!("Cusp parameters: {:?}", singular.singular_parameters());
+    println!("Piecewise offset length: {}", singular.length());
+    println!(
+        "Cusp-aware projection: {:?}",
+        singular.project(Point::new(0.5, 1.1))?
+    );
     Ok(())
 }

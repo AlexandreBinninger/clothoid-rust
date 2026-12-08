@@ -31,7 +31,7 @@ Source layout:
 - `src/spline/variational.rs`: upstream P4–P9 constrained spline objectives
 - `src/arc_length.rs`: shared evaluation interface
 - `src/geometry.rs`: transformations, trimming and bounds
-- `src/offset.rs`: regular parallel curves
+- `src/offset.rs`: regular and cusp-aware parallel curves
 - `src/projection.rs`, `src/projection_windows.rs`: point projection
 - `src/intersection.rs`, `src/bounding_triangle.rs`: curve intersection
 - `src/biarc.rs`: balanced biarcs and biarc splines
@@ -72,7 +72,8 @@ fixtures should be optional and testing-only.
 - [x] Compare P1/P2 and P4–P9 splines against pinned upstream.
 - [x] Port all upstream P4–P9 variational clothoid-spline objectives.
 - [x] Transformations, trimming, splitting and regular offsets.
-- [ ] Cusp and corner handling for nonregular offsets.
+- [x] Cusp, collapsed-arc and continuous tangent-reversal handling for nonregular offsets.
+  Disconnected offset corners are rejected rather than joined by an arbitrary connector.
 
 ## Phase 4 — Geometric queries
 
@@ -81,7 +82,8 @@ fixtures should be optional and testing-only.
 - [x] Initial isolated curve/curve intersections, with broad-phase pruning.
 - [x] Upstream geometry and biarc comparison fixtures.
 - [x] Port the upstream specialized base-curve projection and tangent-triangle intersection algorithms.
-- [x] Port regular ISO offset projection and intersection variants, including composite offsets.\n- [ ] Extend offset queries to cusps and collapsed segments.
+- [x] Port regular ISO offset projection and intersection variants, including composite offsets.
+- [x] Extend offset queries to cusps and collapsed segments.
 - [x] Lazily cached, balanced AABB hierarchy for large composite curves.
 - [x] Best-first projection and dual-tree intersection pruning, with performance benchmarks.
 - [x] Subarc-level AABB indexing for individual curve intersections.

@@ -114,8 +114,8 @@ fn main() -> Result<(), clothoid::Error> {
 | **Hermite fitting** | $G^1$ single-clothoid fitting; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
 | **Splines** | Multi-point $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; local and open/periodic variational P1–P3 $G^1$ biarc splines |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
-| **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
-| **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular ISO offsets, with AABB acceleration |
+| **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes, regular and cusp-aware ISO offsets |
+| **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular or singular ISO offsets, with AABB acceleration |
 
 The port is **under active development**. G² fitting, projection, intersection
 and spline implementations are still being extended toward the
@@ -196,6 +196,18 @@ let base_s = offset.base_parameter(offset_closest.s).unwrap();
 let (left, right) = curve.split_at(3.0).unwrap();
 ```
 
+For offsets that may reverse at a cusp or collapse to a point,
+use `offset_with_cusps` and inspect `singular_parameters()`:
+
+```rust
+let base = Clothoid::new(Pose::default(), 0.0, 1.0, 2.0).unwrap();
+let parallel = base.offset_with_cusps(1.0).unwrap();
+assert_eq!(parallel.singular_parameters(), &[0.5]);
+```
+
+![A cusp, its signed speed, and a circular offset collapsed to its center](docs/assets/singular-offsets.svg)
+
+
 ### Run the examples
 
 From a checkout of this repository:
@@ -259,6 +271,7 @@ optional; everyday Rust tests run offline without C++.
 | Geometry, biarcs and intersection comparisons | 165 |
 | Optimized biarc fixed-heading geometry comparisons | 30 |
 | Regular offset projection and intersection comparisons | 48 |
+| Singular offset projection and intersection comparisons | 21 |
 
 See [numerical methods](docs/numerics.md) and the
 [upstream comparison report](docs/upstream-comparison.md) for measured

@@ -1358,6 +1358,158 @@ fn biarc_periodic() -> String {
     finish(out)
 }
 
+fn singular_offsets() -> String {
+    let base = Clothoid::new(Pose::default(), 0., 1., 2.).unwrap();
+    let offset = base.offset_with_cusps(1.).unwrap();
+    let base_path = sample(&base, 240);
+    let branches: Vec<_> = offset
+        .segments()
+        .iter()
+        .map(|branch| sample(branch, 180))
+        .collect();
+    let range: Vec<_> = base_path
+        .iter()
+        .chain(branches.iter().flatten())
+        .copied()
+        .collect();
+    let map = Mapping::new(&range, 34., 91., 300., 202.);
+    let mut out = figure(
+        900,
+        352,
+        "Singular ISO offsets",
+        "A clothoid parallel split at a cusp, the signed speed changes sign through zero, and a circular arc collapses to its center at the radius offset.",
+    );
+    text(
+        &mut out,
+        28.,
+        35.,
+        "Singular offsets: split, reverse, or collapse",
+        23.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    text(
+        &mut out,
+        28.,
+        64.,
+        "Clothoid with an interior cusp",
+        15.,
+        INK,
+        "",
+    );
+    stroke_path(
+        &mut out,
+        &base_path,
+        |p| map.map(p),
+        MUTED,
+        2.2,
+        r#"stroke-dasharray="5 5""#,
+    );
+    for (path, color) in branches.iter().zip([TEAL, ORANGE]) {
+        stroke_path(&mut out, path, |p| map.map(p), color, 3.8, "");
+    }
+    let cusp = map.map(offset.position_at(0.5).unwrap());
+    dot(&mut out, cusp, 5.5, INK, BG);
+    text(&mut out, cusp.x + 9., cusp.y - 8., "cusp", 12., INK, "");
+    text(
+        &mut out,
+        28.,
+        320.,
+        "Teal / orange: opposite traversal",
+        12.5,
+        MUTED,
+        "",
+    );
+    text(&mut out, 362., 64., "Signed speed q(s)", 15., INK, "");
+    let (x0, x1, y0, dy) = (368., 574., 190., 85.);
+    line(
+        &mut out,
+        Point::new(x0, y0),
+        Point::new(x1, y0),
+        GRID,
+        1.5,
+        "",
+    );
+    line(
+        &mut out,
+        Point::new(x0, y0 - dy),
+        Point::new(x0, y0 + dy),
+        GRID,
+        1.5,
+        "",
+    );
+    let xm = (x0 + x1) * 0.5;
+    line(
+        &mut out,
+        Point::new(x0, y0 - dy),
+        Point::new(xm, y0),
+        TEAL,
+        3.5,
+        "",
+    );
+    line(
+        &mut out,
+        Point::new(xm, y0),
+        Point::new(x1, y0 + dy),
+        ORANGE,
+        3.5,
+        "",
+    );
+    dot(&mut out, Point::new(xm, y0), 5., INK, BG);
+    text(&mut out, x0 + 5., y0 - dy - 11., "+1", 12., MUTED, "");
+    text(&mut out, x1 - 14., y0 + dy + 20., "−1", 12., MUTED, "");
+    text(&mut out, xm - 14., y0 + 20., "s* = 1", 12., INK, "");
+    text(
+        &mut out,
+        363.,
+        320.,
+        "q = 1 − dκ; zero at the cusp",
+        12.5,
+        MUTED,
+        "",
+    );
+    text(&mut out, 630., 64., "Circular collapse", 15., INK, "");
+    let circle = Clothoid::circle_arc(Pose::default(), 1., 2. * PI).unwrap();
+    let center = circle
+        .offset_with_cusps(1.)
+        .unwrap()
+        .position_at(0.)
+        .unwrap();
+    let circle_path = sample(&circle, 240);
+    let m = Mapping::new(&circle_path, 643., 86., 218., 218.);
+    stroke_path(
+        &mut out,
+        &circle_path,
+        |p| m.map(p),
+        MUTED,
+        2.5,
+        r#"stroke-dasharray="6 5""#,
+    );
+    let mp = m.map(center);
+    for s in [0., PI / 2., PI, 3. * PI / 2.] {
+        line(
+            &mut out,
+            m.map(circle.position_at(s).unwrap()),
+            mp,
+            GRID,
+            1.5,
+            "",
+        );
+    }
+    dot(&mut out, mp, 7., ORANGE, BG);
+    text(&mut out, mp.x + 10., mp.y - 10., "center", 12., ORANGE, "");
+    text(
+        &mut out,
+        630.,
+        320.,
+        "d = radius; offset length = 0",
+        12.5,
+        MUTED,
+        "",
+    );
+    finish(out)
+}
+
 fn geometry_detail() -> String {
     let c = Clothoid::new(Pose::new(0., 0., 0.12), -0.15, 0.18, 4.2).unwrap();
     let p = sample(&c, 320);
@@ -1719,6 +1871,7 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/biarc-optimization.svg", biarc_optimization())?;
     fs::write("docs/assets/biarc-periodic.svg", biarc_periodic())?;
     fs::write("docs/assets/geometry-detail.svg", geometry_detail())?;
+    fs::write("docs/assets/singular-offsets.svg", singular_offsets())?;
     fs::write("docs/assets/aabb-hierarchy.svg", aabb_hierarchy())?;
     println!("Regenerated README and technical documentation SVG assets.");
     Ok(())

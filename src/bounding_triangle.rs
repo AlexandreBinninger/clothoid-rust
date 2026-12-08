@@ -134,7 +134,7 @@ impl Subarc {
 /// Unlike the upstream step estimate, invert the linear-curvature
 /// integral directly so the requested angle bound is respected.
 pub(crate) fn subarcs(curve: &impl QueryArc) -> Result<Option<Vec<Subarc>>, Error> {
-    // The regular offset tangent differs from the base tangent by a
+    // A constant-orientation offset branch tangent differs from the base tangent by a
     // constant 0 or pi, so the base heading cuts apply to both curves.
     let base = curve.base_geometry();
     let l = base.length();

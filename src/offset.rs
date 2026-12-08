@@ -1,4 +1,4 @@
-//! Regular parallel curves, with positive offset to the left of traversal.
+//! Regular and piecewise parallel curves, with positive offset to the left of traversal.
 //! This corresponds to the ISO normal convention of upstream Clothoids.
 
 use crate::{
@@ -10,8 +10,9 @@ use crate::{
 
 /// A regular parallel of a clothoid, parameterized by its own arc length.
 ///
-/// Offsets are generally not clothoids. If the factor 1-d*kappa vanishes
-/// anywhere on the base curve, construction returns `SingularOffset`.
+/// Offsets are generally not clothoids. Direct construction rejects
+/// vanishing speed. A piecewise offset can contain branches with a
+/// singular endpoint, or a collapsed circular branch of zero length.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OffsetCurve {
     base: Clothoid,
@@ -39,6 +40,12 @@ impl Clothoid {
     pub fn offset(&self, distance: f64) -> Result<OffsetCurve, Error> {
         OffsetCurve::new(*self, distance)
     }
+
+    /// Construct an offset permitting cusps and collapsed circular arcs.
+    /// The result is split into constant-orientation branches.
+    pub fn offset_with_cusps(&self, distance: f64) -> Result<CompositeOffsetCurve, Error> {
+        CompositeOffsetCurve::with_cusps(&[*self], &[self.length()], distance)
+    }
 }
 
 fn offset_point(p: Point, sin: f64, cos: f64, d: f64) -> Result<Point, Error> {
@@ -50,24 +57,34 @@ fn offset_point(p: Point, sin: f64, cos: f64, d: f64) -> Result<Point, Error> {
     }
 }
 
+const SPEED_ZERO: f64 = 16. * f64::EPSILON;
+
+fn endpoint_speeds(base: &Clothoid, distance: f64) -> Result<(f64, f64), Error> {
+    if !distance.is_finite() {
+        return Err(Error::NonFiniteInput);
+    }
+    let q0 = (-distance).mul_add(base.initial_curvature(), 1.);
+    let q1 = (-distance).mul_add(base.curvature_at(base.length())?, 1.);
+    if !q0.is_finite() || !q1.is_finite() {
+        return Err(Error::NumericalRange);
+    }
+    Ok((q0, q1))
+}
+
 impl OffsetCurve {
     pub fn new(base: Clothoid, distance: f64) -> Result<Self, Error> {
-        if !distance.is_finite() {
-            return Err(Error::NonFiniteInput);
-        }
-        let q0 = (-distance).mul_add(base.initial_curvature(), 1.0);
-        let q1 = (-distance).mul_add(base.curvature_at(base.length())?, 1.0);
-        if !q0.is_finite() || !q1.is_finite() {
-            return Err(Error::NumericalRange);
-        }
-        if q0.abs() <= 16.0 * f64::EPSILON
-            || q1.abs() <= 16.0 * f64::EPSILON
-            || q0.signum() != q1.signum()
-        {
+        let (q0, q1) = endpoint_speeds(&base, distance)?;
+        if q0.abs() <= SPEED_ZERO || q1.abs() <= SPEED_ZERO || q0.signum() != q1.signum() {
             return Err(Error::SingularOffset);
         }
+        Self::branch(base, distance, q0, q1)
+    }
+
+    // A branch has no internal reversal. Zero endpoint speeds are
+    // retained exactly, even when trimming introduces rounding in kappa.
+    fn branch(base: Clothoid, distance: f64, q0: f64, q1: f64) -> Result<Self, Error> {
         let length = (0.5 * q0.abs() + 0.5 * q1.abs()) * base.length();
-        if !length.is_finite() || (base.length() > 0.0 && length == 0.0) {
+        if !length.is_finite() || (base.length() > 0.0 && length == 0.0 && (q0 != 0. || q1 != 0.)) {
             return Err(Error::NumericalRange);
         }
         // Check endpoint positions are representable.
@@ -92,6 +109,32 @@ impl OffsetCurve {
         self.length
     }
 
+    fn collapsed(&self) -> bool {
+        self.q0 == 0. && self.q1 == 0.
+    }
+
+    fn orientation(&self) -> f64 {
+        if self.q0 != 0. {
+            self.q0.signum()
+        } else if self.q1 != 0. {
+            self.q1.signum()
+        } else {
+            1.
+        }
+    }
+
+    fn speed_at_base(&self, s: f64, k: f64) -> f64 {
+        if self.q0 != 0. && self.q1 != 0. {
+            (-self.distance).mul_add(k, 1.)
+        } else if self.base.length() == 0. || self.collapsed() {
+            0.
+        } else {
+            // Avoid subtractive cancellation as the speed goes to zero.
+            self.q0 * ((self.base.length() - s) / self.base.length())
+                + self.q1 * (s / self.base.length())
+        }
+    }
+
     /// Map the parallel's arc length to the base clothoid's arc length.
     pub fn base_parameter(&self, s: f64) -> Result<f64, Error> {
         if !s.is_finite() {
@@ -110,7 +153,7 @@ impl OffsetCurve {
         Ok(self.base.length() * t)
     }
 
-    /// Map a base clothoid arc length to this regular parallel's arc length.
+    /// Map a base clothoid arc length to this parallel branch's arc length.
     pub fn offset_parameter(&self, base_s: f64) -> Result<f64, Error> {
         let k = self.base.curvature_at(base_s)?;
         if base_s == 0. {
@@ -119,7 +162,7 @@ impl OffsetCurve {
         if base_s == self.base.length() {
             return Ok(self.length);
         }
-        let q = (-self.distance).mul_add(k, 1.);
+        let q = self.speed_at_base(base_s, k);
         let s = (0.5 * self.q0.abs() + 0.5 * q.abs()) * base_s;
         if !s.is_finite() {
             return Err(Error::NumericalRange);
@@ -129,6 +172,15 @@ impl OffsetCurve {
 
     // Only lines, circles and zero-offset curves are themselves clothoids.
     pub(crate) fn equivalent_clothoid(&self) -> Result<Option<Clothoid>, Error> {
+        if self.collapsed() {
+            return Ok(Some(Clothoid::segment(
+                Pose {
+                    position: self.position_at(0.)?,
+                    heading: self.base.start().heading,
+                },
+                0.,
+            )?));
+        }
         if self.distance == 0. {
             return Ok(Some(self.base));
         }
@@ -152,11 +204,11 @@ impl OffsetCurve {
     pub fn sample(&self, s: f64) -> Result<CurveSample, Error> {
         let base_s = self.base_parameter(s)?;
         let state = self.base.sample(base_s)?;
-        let q = (-self.distance).mul_add(state.curvature, 1.0);
-        let curvature = state.curvature / q.abs();
+        let q = self.speed_at_base(base_s, state.curvature);
         if q == 0.0 {
             return Err(Error::SingularOffset);
         }
+        let curvature = state.curvature / q.abs();
         if !curvature.is_finite() {
             return Err(Error::NumericalRange);
         }
@@ -176,6 +228,10 @@ impl OffsetCurve {
     }
 
     pub fn bounding_box(&self) -> Result<BoundingBox, Error> {
+        if self.collapsed() {
+            let p = self.position_at(0.)?;
+            return Ok(BoundingBox::between(p, p));
+        }
         bounds_with(
             &self.base,
             |s| self.base.offset_position_at(s, self.distance),
@@ -195,8 +251,12 @@ impl ArcLengthCurve for OffsetCurve {
         self.position_at(s)
     }
     fn curvature_at(&self, s: f64) -> Result<f64, Error> {
-        let k = self.base.curvature_at(self.base_parameter(s)?)?;
-        let speed = (-self.distance).mul_add(k, 1.).abs();
+        let base_s = self.base_parameter(s)?;
+        let k = self.base.curvature_at(base_s)?;
+        let speed = self.speed_at_base(base_s, k).abs();
+        if speed == 0. {
+            return Err(Error::SingularOffset);
+        }
         let curv = k / speed;
         if curv.is_finite() {
             Ok(curv)
@@ -209,11 +269,21 @@ impl ArcLengthCurve for OffsetCurve {
 impl QueryArc for OffsetCurve {
     fn query_heading(&self, s: f64) -> Result<f64, Error> {
         let heading = reduced_heading(&self.base, self.base_parameter(s)?)?;
-        Ok(if self.q0 > 0. {
+        Ok(if self.orientation() > 0. {
             heading
         } else {
             heading + std::f64::consts::PI
         })
+    }
+    fn query_curvature(&self, s: f64) -> Result<f64, Error> {
+        // Only query algorithms may use an infinite limiting curvature.
+        // Public samples at singular parameters still return an error.
+        match self.curvature_at(s) {
+            Err(Error::SingularOffset) if !self.collapsed() => {
+                Ok(f64::INFINITY.copysign(self.base.curvature_at(self.base_parameter(s)?)?))
+            }
+            other => other,
+        }
     }
     fn query_margin(&self) -> f64 {
         phase_rounding_margin(&self.base) + 64. * f64::EPSILON * self.distance.abs()
@@ -226,13 +296,16 @@ impl QueryArc for OffsetCurve {
     }
 }
 
-/// A regular parallel of a G¹/G² clothoid list, parameterized by its own
-/// arc length. G0 corners and orientation flips at joins are rejected.
+/// A piecewise parallel, parameterized by its own arc length.
+/// Regular construction rejects cusps and tangent discontinuities;
+/// opt-in construction splits at cusps and retains zero-length
+/// collapsed arcs. Disconnected offset corners are not bridged.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompositeOffsetCurve {
     segments: Vec<OffsetCurve>,
     ends: Vec<f64>,
     base_ends: Vec<f64>,
+    singular: Vec<f64>,
 }
 
 impl CompositeCurve {
@@ -243,6 +316,12 @@ impl CompositeCurve {
 
     pub fn offset(&self, distance: f64) -> Result<CompositeOffsetCurve, Error> {
         CompositeOffsetCurve::new(self, distance)
+    }
+
+    /// Construct a continuous piecewise offset including singular
+    /// branch endpoints. Disconnected offset corners return an error.
+    pub fn offset_with_cusps(&self, distance: f64) -> Result<CompositeOffsetCurve, Error> {
+        CompositeOffsetCurve::with_cusps(self.segments(), self.segment_ends(), distance)
     }
 }
 
@@ -284,7 +363,97 @@ impl CompositeOffsetCurve {
             segments,
             ends,
             base_ends: base.segment_ends().to_vec(),
+            singular: Vec::new(),
         })
+    }
+
+    fn with_cusps(base: &[Clothoid], base_ends: &[f64], distance: f64) -> Result<Self, Error> {
+        if !distance.is_finite() {
+            return Err(Error::NonFiniteInput);
+        }
+        let mut segments: Vec<OffsetCurve> = Vec::new();
+        let mut branch_base_ends = Vec::new();
+        let mut ends = Vec::new();
+        let mut singular = Vec::new();
+        let mut total = 0.;
+        let mut base_begin = 0.;
+        let zero = |q: f64| if q.abs() <= SPEED_ZERO { 0. } else { q };
+        for (i, &curve) in base.iter().enumerate() {
+            let (q0, q1) = endpoint_speeds(&curve, distance)?;
+            let (q0, q1) = (zero(q0), zero(q1));
+            let mut branches = Vec::with_capacity(2);
+            if q0 != 0. && q1 != 0. && q0.signum() != q1.signum() {
+                let scale = q0.abs().max(q1.abs());
+                let a = q0.abs() / scale;
+                let b = q1.abs() / scale;
+                let cut = curve.length() * (a / (a + b));
+                let global_cut = base_begin + cut;
+                if cut <= 0.
+                    || cut >= curve.length()
+                    || global_cut <= base_begin
+                    || global_cut >= base_ends[i]
+                {
+                    return Err(Error::NumericalRange);
+                }
+                let (left, right) = curve.split_at(cut)?;
+                branches.push((OffsetCurve::branch(left, distance, q0, 0.)?, global_cut));
+                branches.push((OffsetCurve::branch(right, distance, 0., q1)?, base_ends[i]));
+            } else {
+                branches.push((OffsetCurve::branch(curve, distance, q0, q1)?, base_ends[i]));
+            }
+            for (branch, base_end) in branches {
+                if let Some(previous) = segments.last() {
+                    let p = previous.position_at(previous.length())?;
+                    let q = branch.position_at(0.)?;
+                    let scale = previous
+                        .base
+                        .length()
+                        .max(branch.base.length())
+                        .max(distance.abs());
+                    let gap = (p.x - q.x).hypot(p.y - q.y);
+                    if gap > 1e-10 * scale {
+                        return Err(Error::DiscontinuousJoin { index: i });
+                    }
+                    let turn = relative_angle(
+                        previous.query_heading(previous.length())?,
+                        branch.query_heading(0.)?,
+                    )
+                    .abs();
+                    if turn > 1e-10 {
+                        singular.push(total);
+                    }
+                }
+                if branch.q0 == 0. {
+                    singular.push(total);
+                }
+                let next = total + branch.length();
+                if !next.is_finite() || (branch.length() > 0. && next <= total) {
+                    return Err(Error::NumericalRange);
+                }
+                total = next;
+                if branch.q1 == 0. {
+                    singular.push(total);
+                }
+                ends.push(total);
+                branch_base_ends.push(base_end);
+                segments.push(branch);
+            }
+            base_begin = base_ends[i];
+        }
+        singular.dedup();
+        Ok(Self {
+            segments,
+            ends,
+            base_ends: branch_base_ends,
+            singular,
+        })
+    }
+
+    /// Arc lengths at cusps, collapsed arcs and nondifferentiable joins.
+    /// Position evaluation and geometric queries remain available;
+    /// sampling tangent and curvature there returns `SingularOffset`.
+    pub fn singular_parameters(&self) -> &[f64] {
+        &self.singular
     }
 
     pub fn segments(&self) -> &[OffsetCurve] {
@@ -315,12 +484,17 @@ impl CompositeOffsetCurve {
     }
 
     /// Convert global offset arc length to global base arc length.
+    /// If a circular interval has collapsed, choose its earliest base
+    /// parameter among the multiple preimages.
     pub fn base_parameter(&self, s: f64) -> Result<f64, Error> {
         let (i, local) = self.locate(s)?;
+        let begin = if i == 0 { 0. } else { self.base_ends[i - 1] };
+        if self.segments[i].length() == 0. {
+            return Ok(begin);
+        }
         if local == self.segments[i].length() {
             return Ok(self.base_ends[i]);
         }
-        let begin = if i == 0 { 0. } else { self.base_ends[i - 1] };
         Ok(begin + self.segments[i].base_parameter(local)?)
     }
 
@@ -353,6 +527,9 @@ impl CompositeOffsetCurve {
 
     pub fn sample(&self, s: f64) -> Result<CurveSample, Error> {
         let (i, local) = self.locate(s)?;
+        if self.singular.binary_search_by(|p| p.total_cmp(&s)).is_ok() {
+            return Err(Error::SingularOffset);
+        }
         self.segments[i].sample(local)
     }
 

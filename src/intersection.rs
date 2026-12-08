@@ -738,7 +738,7 @@ impl CompositeCurve {
 }
 
 impl OffsetCurve {
-    /// Find isolated intersections between regular offsets. Both reported
+    /// Find isolated intersections between offset branches. Both reported
     /// parameters are arc lengths on the respective offset curves.
     /// Use a zero offset for intersections against a base clothoid.
     pub fn intersections(&self, other: &Self) -> Result<Vec<Intersection>, Error> {

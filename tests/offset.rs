@@ -229,3 +229,205 @@ fn offset_circle_line_and_invalid_queries() {
         Err(Error::InvalidTolerance)
     );
 }
+
+#[test]
+fn singular_offset_geometry_and_parameter_maps() {
+    use clothoid::ArcLengthCurve;
+    for sign in [-1., 1.] {
+        let base = Clothoid::new(Pose::new(0.4, -0.2, 0.3), 0., sign, 2.).unwrap();
+        let d = sign;
+        assert_eq!(base.offset(d), Err(Error::SingularOffset));
+        let path = base.offset_with_cusps(d).unwrap();
+        assert_eq!(path.segments().len(), 2);
+        assert_eq!(path.singular_parameters(), &[0.5]);
+        close(path.length(), 1., 1e-14);
+        let bbox = path.bounding_box().unwrap();
+        for i in 0..=100 {
+            let s = 2. * i as f64 / 100.;
+            let t = path.offset_parameter(s).unwrap();
+            let expected = if s <= 1. {
+                s - 0.5 * s * s
+            } else {
+                0.5 + 0.5 * (s - 1.).powi(2)
+            };
+            close(t, expected, 2e-15);
+            close(path.base_parameter(t).unwrap(), s, 2e-13);
+            let p = path.position_at(t).unwrap();
+            let q = base.offset_position_at(s, d).unwrap();
+            close(p.x, q.x, 2e-14);
+            close(p.y, q.y, 2e-14);
+            assert!(bbox.contains(p));
+        }
+        assert_eq!(path.sample(0.5), Err(Error::SingularOffset));
+        assert_eq!(path.curvature_at(0.5), Err(Error::SingularOffset));
+        let a = path.sample(0.5 - 1e-8).unwrap().tangent();
+        let b = path.sample(0.5 + 1e-8).unwrap().tangent();
+        assert!(a.x * b.x + a.y * b.y < -0.999999);
+    }
+}
+
+#[test]
+fn cusp_projection_and_intersection() {
+    let base = Clothoid::new(Pose::default(), 0., 1., 2.).unwrap();
+    let offset = base.offset_with_cusps(1.).unwrap();
+    let cusp = offset.position_at(0.5).unwrap();
+    let state = base.sample(1.).unwrap();
+    let tangent = state.tangent();
+    let normal = state.normal();
+    // The cusp is a boundary minimum on each branch.
+    let query = Point::new(cusp.x + 0.1 * tangent.x, cusp.y + 0.1 * tangent.y);
+    for projection in [
+        offset.project(query).unwrap(),
+        offset.project_with_tolerance(query, 1e-10).unwrap(),
+    ] {
+        close(projection.s, 0.5, 1e-10);
+        close(projection.distance, 0.1, 1e-12);
+    }
+    let line = Clothoid::segment(
+        Pose::new(
+            cusp.x - normal.x,
+            cusp.y - normal.y,
+            state.pose.heading + PI / 2.,
+        ),
+        2.,
+    )
+    .unwrap();
+    let other = line.offset_with_cusps(0.).unwrap();
+    let hits = offset.intersections(&other).unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    close(hits[0].s, 0.5, 1e-10);
+    close(hits[0].other_s, 1., 1e-10);
+    for base_s in [0.25, 1.5] {
+        let s = offset.offset_parameter(base_s).unwrap();
+        let p = offset.position_at(s).unwrap();
+        let hit = offset.project_with_tolerance(p, 1e-10).unwrap();
+        close(hit.s, s, 1e-7);
+        close(hit.distance, 0., 1e-10);
+    }
+}
+
+#[test]
+fn collapsed_circular_offset_is_a_point() {
+    let base = Clothoid::circle_arc(Pose::default(), 0.5, PI).unwrap();
+    let offset = base.offset_with_cusps(2.).unwrap();
+    assert_eq!(offset.length(), 0.);
+    assert_eq!(offset.singular_parameters(), &[0.]);
+    assert_eq!(offset.position_at(0.).unwrap(), Point::new(0., 2.));
+    assert_eq!(offset.sample(0.), Err(Error::SingularOffset));
+    assert_eq!(offset.base_parameter(0.).unwrap(), 0.);
+    for s in [0., 1., PI] {
+        assert_eq!(offset.offset_parameter(s).unwrap(), 0.);
+    }
+    let q = offset.project(Point::new(3., 6.)).unwrap();
+    assert_eq!(q.s, 0.);
+    assert_eq!(q.distance, 5.);
+    let line = Clothoid::segment(Pose::new(-1., 2., 0.), 2.)
+        .unwrap()
+        .offset_with_cusps(0.)
+        .unwrap();
+    let hits = offset.intersections(&line).unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    close(hits[0].s, 0., 1e-14);
+    close(hits[0].other_s, 1., 1e-14);
+    assert_eq!(offset.intersections(&offset).unwrap().len(), 1);
+    let bounds = offset.bounding_box().unwrap();
+    assert_eq!(bounds.min(), Point::new(0., 2.));
+    assert_eq!(bounds.max(), Point::new(0., 2.));
+}
+
+#[test]
+fn piecewise_offset_handles_collapsed_segments_and_orientation_flips() {
+    // A collapsed circle followed by a straight segment shares the
+    // offset center at the join, but the tangent there is undefined.
+    let a = Clothoid::circle_arc(Pose::default(), 1., PI / 2.).unwrap();
+    let b = Clothoid::segment(a.end().unwrap().pose, 2.).unwrap();
+    let list = CompositeCurve::new([a, b], Continuity::G1).unwrap();
+    let path = list.offset_with_cusps(1.).unwrap();
+    assert_eq!(path.segment_ends(), &[0., 2.]);
+    assert_eq!(path.singular_parameters(), &[0.]);
+    assert_eq!(path.base_parameter(0.).unwrap(), 0.);
+    close(path.base_parameter(1.).unwrap(), PI / 2. + 1., 1e-14);
+    close(path.offset_parameter(PI / 2.).unwrap(), 0., 1e-14);
+    assert_eq!(path.sample(0.), Err(Error::SingularOffset));
+    // At a G1 curvature jump, the orientation may reverse even though
+    // neither arc's endpoint speed is zero.
+    let a = Clothoid::segment(Pose::default(), 1.).unwrap();
+    let b = Clothoid::circle_arc(a.end().unwrap().pose, 2., 1.).unwrap();
+    let list = CompositeCurve::new([a, b], Continuity::G1).unwrap();
+    assert!(list.offset(1.).is_err());
+    let path = list.offset_with_cusps(1.).unwrap();
+    assert_eq!(path.singular_parameters(), &[1.]);
+    assert_eq!(path.sample(1.), Err(Error::SingularOffset));
+    assert_eq!(path.position_at(1.).unwrap(), Point::new(1., 1.));
+    let a = Clothoid::segment(Pose::default(), 1.).unwrap();
+    let b = Clothoid::segment(Pose::new(1., 0., PI / 2.), 1.).unwrap();
+    let list = CompositeCurve::new([a, b], Continuity::G0).unwrap();
+    assert_eq!(
+        list.offset_with_cusps(0.1),
+        Err(Error::DiscontinuousJoin { index: 1 })
+    );
+    let corner = list.offset_with_cusps(0.).unwrap();
+    assert_eq!(corner.singular_parameters(), &[1.]);
+    assert_eq!(corner.sample(1.), Err(Error::SingularOffset));
+}
+
+#[test]
+fn endpoint_cusps_and_reversal() {
+    let base = Clothoid::new(Pose::default(), 1., 0.5, 2.).unwrap();
+    let offset = base.offset_with_cusps(1.).unwrap();
+    assert_eq!(offset.singular_parameters(), &[0.]);
+    assert_eq!(offset.sample(0.), Err(Error::SingularOffset));
+    assert_eq!(offset.segments().len(), 1);
+    let reverse = base.reversed().unwrap().offset_with_cusps(-1.).unwrap();
+    close(reverse.length(), offset.length(), 1e-14);
+    assert_eq!(reverse.singular_parameters(), &[reverse.length()]);
+    for i in 0..=20 {
+        let s = offset.length() * i as f64 / 20.;
+        let p = offset.position_at(s).unwrap();
+        let q = reverse.position_at(reverse.length() - s).unwrap();
+        close(p.x, q.x, 1e-13);
+        close(p.y, q.y, 1e-13);
+    }
+}
+
+#[test]
+fn cusp_contact_with_a_curved_offset_and_nonisolated_overlap() {
+    let a = Clothoid::new(Pose::default(), 0., 1., 2.)
+        .unwrap()
+        .offset_with_cusps(1.)
+        .unwrap();
+    let cusp = a.position_at(0.5).unwrap();
+    let d = 0.2;
+    let b = Clothoid::new(Pose::new(0., 0., 2.07), 0.3, -0.15, 0.8).unwrap();
+    let p = b.offset_position_at(0.4, d).unwrap();
+    let b = b
+        .translated(cusp.x - p.x, cusp.y - p.y)
+        .unwrap()
+        .offset_with_cusps(d)
+        .unwrap();
+    let t = b.offset_parameter(0.4).unwrap();
+    let hits = a.intersections_with_tolerance(&b, 1e-10).unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    close(hits[0].s, 0.5, 1e-8);
+    close(hits[0].other_s, t, 1e-8);
+    assert_eq!(a.intersections(&a), Err(Error::NonIsolatedIntersection));
+}
+
+#[test]
+fn collapsed_offset_contact_with_multiturn_circle() {
+    let center = Point::new(0., 2.);
+    let point = Clothoid::circle_arc(Pose::default(), 0.5, PI)
+        .unwrap()
+        .offset_with_cusps(2.)
+        .unwrap();
+    let circle = Clothoid::circle_arc(Pose::new(center.x, center.y, 0.), 1., 4. * PI)
+        .unwrap()
+        .offset_with_cusps(0.)
+        .unwrap();
+    let hits = point.intersections_with_tolerance(&circle, 1e-10).unwrap();
+    assert_eq!(hits.len(), 3, "{hits:?}");
+    for (i, h) in hits.iter().enumerate() {
+        close(h.s, 0., 1e-12);
+        close(h.other_s, 2. * PI * i as f64, 1e-9);
+    }
+}

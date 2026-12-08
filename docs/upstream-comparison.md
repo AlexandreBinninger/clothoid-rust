@@ -27,6 +27,7 @@ bash scripts/upstream/build.sh /tmp/clothoid-upstream /tmp/clothoid-upstream-bui
 python3 scripts/upstream/generate.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_splines.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_geometry.py /tmp/clothoid-upstream-build/reference
+python3 scripts/upstream/generate_singular_offsets.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_biarc_splines.py /tmp/clothoid-upstream-build/reference
 cargo test --test upstream -- --nocapture
 ```
@@ -237,6 +238,30 @@ the cases with lower distances are additionally checked against
 10,001 independently sampled base-parameter offset positions.
 The reported differences are specific to this pinned revision and
 corpus, not a general claim about upstream.
+
+### Singular ISO offset queries
+
+The same C++ ISO adapter evaluates 16 projection cases and five
+intersection cases with internal or endpoint cusps, reversed
+traversal and collapsed circular arcs. For comparison, base
+arc-length parameters are mapped to the piecewise offset arc length.
+
+- Offset position evaluation at the C++ projection parameters agrees
+  within $5.17\times10^{-15}$.
+- In all 16 cases, the tolerance-verified Rust distance is no greater
+  than the distance to the evaluated upstream returned parameter.
+  Twelve are closer by more than $10^{-9}$; the largest decrease is
+  approximately 0.0438 length units.
+- All eight distinct offset-parameter intersection pairs agree within
+  $4.87\times10^{-11}$. Nine C++ base-parameter pairs on a collapsed
+  circle map to one contact on the zero-length offset.
+
+Analytical regression tests also verify an exact cusp contact,
+intersections with another curved offset, a collapsed point on a
+multi-turn circle, one-sided tangent reversal, arc-length inversion,
+and bounding-box containment. These are results for the pinned
+corpus, not a claim of exact upstream solver behavior at all
+singularities.
 
 ## Performance comparison
 

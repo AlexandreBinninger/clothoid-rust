@@ -5,11 +5,14 @@ use crate::{
     geometry::{phase_rounding_margin, reduced_heading},
 };
 
-/// Internal narrow-phase interface for a clothoid or its regular parallel.
+/// Internal narrow-phase interface for a clothoid or constant-orientation parallel branch.
 /// Both use their own unit-speed parameter; the base geometry supplies
 /// monotone-heading cuts for the tangent-triangle construction.
 pub(crate) trait QueryArc: ArcLengthCurve {
     fn query_heading(&self, s: f64) -> Result<f64, Error>;
+    fn query_curvature(&self, s: f64) -> Result<f64, Error> {
+        self.curvature_at(s)
+    }
     fn query_margin(&self) -> f64;
     fn base_geometry(&self) -> &Clothoid;
     fn parameter_at_base(&self, s: f64) -> Result<f64, Error>;
@@ -104,11 +107,13 @@ impl Interval {
         let h = b - a;
         // On a regular offset, kappa / |1 - d*kappa| is monotone
         // on the base curvature interval, so endpoint absolute maxima
-        // remain valid for both representations.
+        // remain valid for both representations. At a singular branch
+        // endpoint the limiting curvature is infinite, so the unit-speed
+        // h/2 bound remains conservative.
         let max_curvature = curve
-            .curvature_at(a)?
+            .query_curvature(a)?
             .abs()
-            .max(curve.curvature_at(b)?.abs());
+            .max(curve.query_curvature(b)?.abs());
         let dev = (0.125 * max_curvature * h * h).min(0.5 * h);
         let base = BoundingBox::between(p, q);
         let deviation = dev + base.rounding_margin(curve.length()) + curve.query_margin();

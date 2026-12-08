@@ -7,8 +7,8 @@ research, including work with Paolo Bevilacqua and Francesco Biral,
 is the scientific foundation of this port. Projection and intersection
 now follow the corresponding upstream algorithms for base curves,
 with Rust-native numerical safeguards. Regular offset queries also
-follow upstream's triangle-based methods; singular offsets and full
-API parity remain goals.
+follow upstream's triangle-based methods, including piecewise
+handling of singular offsets. Full API parity remains a goal.
 
 ## Transformations and trimming
 
@@ -97,7 +97,7 @@ $$
 $$
 
 The offset generally is **not a clothoid**. `OffsetCurve` and
-`CompositeOffsetCurve` represent regular offsets parameterized
+`CompositeOffsetCurve` represent offsets parameterized
 by their own arc length
 
 $$
@@ -113,13 +113,68 @@ $$
 $$
 
 The tangent reverses if $1-d\kappa(s)<0$.
-Offsets with a cusp or numerically collapsed speed return
-`Error::SingularOffset`; unrestricted base-parameter position
-evaluation remains available. Composite offset joins are validated
-for position and tangent. $G^0$ corners and orientation flips require
-separate corner treatments and are not silently connected.
+The strict `offset` constructor still rejects a cusp or numerically
+collapsed speed with `Error::SingularOffset`. The opt-in
+`offset_with_cusps` constructor supports these geometries as explained
+below. Composite offsets never silently bridge disconnected corners.
 
-### Querying a regular offset
+### Singular and piecewise offsets
+
+![A computed offset cusp, the signed speed law, and a collapsed circle](assets/singular-offsets.svg)
+
+When the signed speed $q(s)=1-d\kappa(s)$ vanishes, the offset arc
+length is still well-defined:
+
+$$
+s_d(s)=\int_0^s\lvert 1-d(\kappa_0+\kappa' u)\rvert\,du.
+$$
+
+For a nonzero curvature rate, an interior cusp can occur at
+
+$$
+s_* = \frac{1/d - \kappa_0}{\kappa'}.
+$$
+
+Since $q$ is affine, its root splits the offset into two branches of
+constant orientation. The arc-length integral is quadratic on each;
+the inverse uses the same stable linear-speed inverse as the regular
+offset. If the base is a circle and $d$ is its signed radius, the
+entire interval has zero speed and collapses to the center.
+
+`offset_with_cusps` returns a `CompositeOffsetCurve`, with
+`singular_parameters()` identifying the global offset arc lengths of
+cusps, collapsed intervals and nondifferentiable joins. At these
+parameters, `position_at` works, while `sample` (tangent and
+curvature) returns `Error::SingularOffset`. If several base
+parameters map to a collapsed point, `base_parameter` chooses the
+earliest preimage. Dimensionless speeds within $16\epsilon_{\mathrm{mach}}$
+of zero are treated as numerically zero.
+
+```rust
+use clothoid::{Clothoid, Point, Pose};
+
+let base = Clothoid::new(Pose::default(), 0., 1., 2.).unwrap();
+let offset = base.offset_with_cusps(1.).unwrap();
+assert_eq!(offset.singular_parameters(), &[0.5]);
+let cusp = offset.position_at(0.5).unwrap();
+let closest = offset.project(Point::new(0.5, 1.1)).unwrap();
+```
+
+The existing AABB and narrow-phase algorithms run on the individual
+constant-orientation branches, evaluate the cusp as a candidate
+endpoint, and merge duplicate contacts at the same offset parameters.
+A collapsed arc is treated as a point for queries. At a
+nondifferentiable point, the projection's lateral component is based
+on a branch's one-sided normal (or the base start normal for a
+collapsed branch); it is not an intrinsic signed distance there.
+
+A $G^1$ curvature jump can reverse the offset tangent without a
+zero speed inside either segment. Such continuous joins are marked
+singular as well. A $G^0$ corner with disconnected shifted endpoints
+returns `DiscontinuousJoin`; no round, bevel or miter connector is
+implicitly added.
+
+### Querying offsets
 
 Both `OffsetCurve` and `CompositeOffsetCurve` expose `project`,
 `distance_to`, `intersections`, `project_with_tolerance` and
