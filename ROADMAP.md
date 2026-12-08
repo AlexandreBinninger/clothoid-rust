@@ -23,6 +23,8 @@ Source layout:
 - `src/curve.rs`: public basic geometry and evaluation
 - `src/fresnel.rs`: generalized Fresnel integral and moment evaluation
 - `src/fit.rs`: normalized G¹ interpolation solver and curvature derivatives
+- `src/forward.rs`: prescribed-start-curvature forward interpolation
+- `src/constructors.rs`: two-point line and circle / three-point circle fitting
 - `src/g2.rs`: three-clothoid G² path and fixed-ratio fallback
 - `src/g2_upstream.rs`: upstream midpoint-parameterized three-arc solver
 - `src/g2_alternatives.rs`: upstream two-arc and clothoid–line–clothoid G² fitting
@@ -63,10 +65,11 @@ fixtures should be optional and testing-only.
 - [x] Shared arc-length curve interface.
 - [x] Composite clothoid curves with cumulative arc-length indexing and continuity validation.
 - [x] Balanced biarcs and initial G¹ biarc spline interpolation.
+- [x] Remaining core constructors: forward clothoid, two-point line, circle and three-point biarc fits, and G¹ waypoint lists.
 - [x] Dubins six-family shortest path and three-point heading search.
 - [x] Polyline construction, approximation, transformations and geometric queries.
 - [x] Inventory all nine upstream curve types and common operations in the [parity audit](docs/upstream-parity.md).
-- [ ] Complete remaining core constructors, derivatives, list/query operations and method-level parity identified in the audit.
+- [ ] Complete public differential geometry, diagnostics, remaining list/query operations and method-level parity identified in the audit.
 - [x] Implement the published open variational biarc-spline P1–P3 objectives.
 - [x] Extend variational biarcs to periodic tangent constraints.
 - [x] Initial three-clothoid G² Hermite interpolation and global arc-length sampling.

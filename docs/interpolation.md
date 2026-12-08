@@ -349,6 +349,100 @@ global existence or shortest-path solvers.
 See the [upstream comparison](upstream-comparison.md) for the
 reproduced convergence results and numerical residuals.
 
+## Additional curve constructors
+
+![Forward clothoid, ordered three-point circle and biarc, and G1 list](assets/additional-constructors.svg)
+
+### Forward clothoid interpolation
+
+The forward problem in the original Clothoids library prescribes
+initial position, tangent and curvature $\kappa_0$, and final
+position, leaving the final tangent free. The unknown final heading
+is solved within the normalized G¹ family. For chord length $D$
+and chord-relative endpoint angles $\phi_0$, $\phi_1$, solve
+
+$$
+F(\phi_1)=D\,\kappa_{\mathrm{G1},0}(\phi_0,\phi_1)
+          -D\,\kappa_0=0.
+$$
+
+The upstream cubic angle guess initializes a damped Newton iteration
+using the analytic G¹ curvature Jacobian. A bounded bracketed search
+is available if Newton does not converge. The port retains the
+requested initial curvature exactly and checks the final position.
+The principal terminal-angle domain is used; a general search over
+multi-turn branches is not attempted.
+
+```rust
+use clothoid::{Clothoid, Point, Pose};
+
+let start = Pose::new(0., 0., 0.2);
+let curve = Clothoid::fit_forward(start, 0.15, Point::new(2., 1.)).unwrap();
+assert_eq!(curve.initial_curvature(), 0.15);
+```
+
+### Line and circle construction
+
+`Clothoid::segment_between(p0, p1)` constructs a line between
+distinct positions. For a circle through an initial pose and a
+final position, let $\delta$ be the principal angle from the initial
+tangent to the chord. Then
+
+$$
+L=\frac{D}{\operatorname{sinc}(\delta)},\qquad
+\kappa=\frac{2\sin\delta}{D}.
+$$
+
+`Clothoid::fit_circle_g1` implements this relation, including the
+straight limit. Exactly backward chords have no finite solution.
+For three ordered points, `fit_circle_three_points` takes the signed
+angle between the two consecutive chord directions as the half turn
+$\delta$ and infers the start tangent from the overall chord.
+It verifies that the middle point lies on the traversed arc, not just
+on its supporting circle.
+
+### Three-point biarc and G¹ waypoint lists
+
+Given successive chord lengths $D_a,D_b$ and signed chord turn
+$\omega$, the upstream three-point biarc splits the turn magnitude
+into half turns $a+b=|\omega|$. It solves the stationarity equation
+
+$$
+\frac{\sin a+a\cos a}{D_a}
+=
+\frac{\sin b+b\cos b}{D_b}.
+$$
+
+Halley's method uses the length-weighted initial guess, with a
+bracketed fallback near non-monotone configurations. Both arcs pass
+through the middle point with a shared tangent. The method seeks a
+stationary bending-energy interpolant; near sharp reversals there may
+be more than one stationary solution.
+
+```rust
+use clothoid::{Biarc, CompositeCurve, Point};
+
+let points = [
+    Point::new(0., 0.),
+    Point::new(1., 0.8),
+    Point::new(2.8, 0.6),
+];
+let biarc = Biarc::fit_three_points(points[0], points[1], points[2]).unwrap();
+let curve = CompositeCurve::interpolate_g1(&points).unwrap();
+```
+
+Following `ClothoidList::build_G1`, the latter method uses
+three-point biarcs to estimate knot angles, then fits one G¹
+clothoid per interval. A repeated first point at the end imposes
+a shared seam tangent. Use `CompositeCurve::from_g1_poses` when all
+waypoint headings are explicitly known. Unlike the G² spline
+constructors, curvature may jump at the intermediate knots.
+
+The forward method and these constructors derive from the original
+[Bertolazzi and Frego Clothoids implementation](https://github.com/ebertolazzi/Clothoids/tree/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src).
+See the [comparison report](upstream-comparison.md#additional-constructors)
+for validation.
+
 ## Please cite the original authors
 
 If you use these methods, please cite Bertolazzi and Frego’s

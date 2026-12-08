@@ -1105,3 +1105,185 @@ fn upstream_polyline_comparison() {
         "Polyline: {count} cases, max difference in length, bounds, sampling and projection point/distance {max_error:e}; {parameter_discrepancies} upstream cumulative parameter discrepancies"
     );
 }
+
+#[test]
+fn upstream_circle_constructors_comparison() {
+    use clothoid::Point;
+    let mut count = 0;
+    let mut max = 0.0_f64;
+    for (three, table) in [
+        (false, include_str!("data/upstream_circle_g1.csv")),
+        (true, include_str!("data/upstream_circle_three_points.csv")),
+    ] {
+        for line in table.lines().skip(1) {
+            let v: Vec<_> = line.split(',').collect();
+            let (curve, index) = if three {
+                (
+                    Clothoid::fit_circle_three_points(
+                        Point::new(f(&v, 0), f(&v, 1)),
+                        Point::new(f(&v, 2), f(&v, 3)),
+                        Point::new(f(&v, 4), f(&v, 5)),
+                    ),
+                    6,
+                )
+            } else {
+                (
+                    Clothoid::fit_circle_g1(
+                        Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+                        Point::new(f(&v, 3), f(&v, 4)),
+                    ),
+                    5,
+                )
+            };
+            assert_eq!(v[index], "ok");
+            let c = curve.unwrap_or_else(|e| panic!("{v:?}: {e}"));
+            let differences = [
+                (c.length() - f(&v, index + 1)).abs(),
+                (c.initial_curvature() - f(&v, index + 2)).abs(),
+                heading_error(c.start().heading, f(&v, index + 3)),
+                heading_error(c.end().unwrap().pose.heading, f(&v, index + 4)),
+            ];
+            for d in differences {
+                assert!(d < 1e-9, "{v:?}: {d:e}");
+                max = max.max(d);
+            }
+            count += 1;
+        }
+    }
+    assert_eq!(count, 34);
+    println!("Circle constructors: {count} cases; maximum parameter difference {max:e}");
+}
+
+#[test]
+fn upstream_biarc_three_point_comparison() {
+    use clothoid::{Biarc, Point};
+    let mut count = 0;
+    let mut max = 0.0_f64;
+    for line in include_str!("data/upstream_biarc_three_points.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        assert_eq!(v[6], "ok");
+        let c = Biarc::fit_three_points(
+            Point::new(f(&v, 0), f(&v, 1)),
+            Point::new(f(&v, 2), f(&v, 3)),
+            Point::new(f(&v, 4), f(&v, 5)),
+        )
+        .unwrap();
+        let a = c.arcs()[0];
+        let b = c.arcs()[1];
+        let values = [
+            c.length(),
+            a.length(),
+            b.length(),
+            a.initial_curvature(),
+            b.initial_curvature(),
+        ];
+        for (i, value) in values.into_iter().enumerate() {
+            let d = (value - f(&v, 7 + i)).abs();
+            assert!(d < 1e-9, "{v:?}: {d:e}");
+            max = max.max(d);
+        }
+        for (i, h) in [
+            a.start().heading,
+            b.start().heading,
+            b.end().unwrap().pose.heading,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let d = heading_error(h, f(&v, 12 + i));
+            assert!(d < 1e-9);
+            max = max.max(d);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 45);
+    println!("Three-point biarcs: {count} cases; maximum difference {max:e}");
+}
+
+#[test]
+fn upstream_forward_endpoint_comparison() {
+    use clothoid::Point;
+    let mut count = 0;
+    let mut incorrect = 0;
+    let mut max_reference = 0.0_f64;
+    let mut max_error = 0.0_f64;
+    for line in include_str!("data/upstream_forward.csv").lines().skip(1) {
+        let v: Vec<_> = line.split(',').collect();
+        assert_eq!(v[6], "ok");
+        let start = Pose::new(f(&v, 0), f(&v, 1), f(&v, 2));
+        let k = f(&v, 3);
+        let target = Point::new(f(&v, 7), f(&v, 8));
+        let c = Clothoid::fit_forward(start, k, target).unwrap();
+        let error = (c.length() - f(&v, 5))
+            .abs()
+            .max((c.curvature_rate() - f(&v, 4)).abs());
+        max_error = max_error.max(error);
+        assert!(error < 1e-10, "{v:?}: {error:e}");
+        assert_eq!(c.initial_curvature(), k);
+        let p = c.end().unwrap().pose.position;
+        assert!((p.x - target.x).hypot(p.y - target.y) < 1e-10);
+        if v[9] == "1" {
+            let err = (f(&v, 11) - k).abs();
+            if err > 1e-10 {
+                incorrect += 1;
+            }
+            max_reference = max_reference.max(err);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 21);
+    println!(
+        "Forward: {count} independent endpoints; max source parameter difference {max_error:e}; {incorrect} upstream curvature mismatches, max {max_reference:e}"
+    );
+}
+
+#[test]
+fn upstream_g1_list_comparison() {
+    use clothoid::{CompositeCurve, Point};
+    let mut count = 0;
+    let mut max = 0.0_f64;
+    for line in include_str!("data/upstream_g1_lists.csv").lines().skip(1) {
+        let v: Vec<_> = line.split(',').collect();
+        assert_eq!(v[2], "ok");
+        let data: Vec<Vec<f64>> = v[1]
+            .split(';')
+            .map(|s| s.split(':').map(|x| x.parse().unwrap()).collect())
+            .collect();
+        let c = if v[0] == "0" {
+            CompositeCurve::interpolate_g1(
+                &data
+                    .iter()
+                    .map(|p| Point::new(p[0], p[1]))
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            CompositeCurve::from_g1_poses(
+                &data
+                    .iter()
+                    .map(|p| Pose::new(p[0], p[1], p[2]))
+                    .collect::<Vec<_>>(),
+            )
+        }
+        .unwrap();
+        let expected: Vec<f64> = v[4].split(';').map(|x| x.parse().unwrap()).collect();
+        assert_eq!(expected.len(), 4 * c.segments().len());
+        assert!((c.length() - f(&v, 3)).abs() < 1e-10);
+        for (seg, ref_) in c.segments().iter().zip(expected.as_chunks::<4>().0) {
+            for d in [
+                (seg.length() - ref_[0]).abs(),
+                (seg.initial_curvature() - ref_[1]).abs(),
+                (seg.curvature_rate() - ref_[2]).abs(),
+                heading_error(seg.start().heading, ref_[3]),
+            ] {
+                assert!(d < 1e-9, "{v:?}: {d:e}");
+                max = max.max(d);
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, 5);
+    println!("G1 lists: {count} cases; max segment parameter difference {max:e}");
+}

@@ -18,12 +18,12 @@ contains nine families. Each now has a Rust representation.
 
 | Upstream family | Rust counterpart | Core functionality | Remaining distinct methods |
 | --- | --- | --- | --- |
-| LineSegment | `Clothoid::segment` | Exact line evaluation and queries | Two-position constructor convenience |
-| CircleArc | `Clothoid::circle_arc` | Exact arc evaluation and queries | G¹ start-pose/end-point and three-point fitting |
-| ClothoidCurve | `Clothoid` | Fresnel evaluation, G¹ fit and geometric queries | Forward interpolation, public fit sensitivities |
-| Biarc | `Biarc` | Balanced endpoint-pose fit | Three-point construction |
+| LineSegment | `Clothoid::segment` | Exact line evaluation, queries and two-position constructor | None for core construction |
+| CircleArc | `Clothoid::circle_arc` | Exact arc evaluation, queries, G¹ initial-pose and ordered three-point fitting | Core constructors covered |
+| ClothoidCurve | `Clothoid` | Fresnel evaluation, G¹ and forward fit, geometric queries | Public fit sensitivities |
+| Biarc | `Biarc` | Balanced endpoint-pose and three-point fits | Core constructors covered |
 | BiarcList | `BiarcSpline`, `CompositeCurve` | Explicit/estimated headings; paper P1–P3 open and periodic fits | Incremental list-building and specialized range queries |
-| ClothoidList | `CompositeCurve`, `ClothoidSpline` | G¹/G² representation, G² Hermite and splines | Dedicated G¹ waypoint construction, endpoint-curvature-only boundary construction, quasi-G² smoothing |
+| ClothoidList | `CompositeCurve`, `ClothoidSpline` | G¹/G² representation, explicit/estimated G¹ waypoint fits, G² Hermite and splines | Endpoint-curvature-only boundary construction, quasi-G² smoothing |
 | Dubins | `Dubins` | Six-family length minimization and heading gradient | Public range-angle inspection |
 | Dubins3p | `Dubins3p` | One-degree sampling and refined free-heading optimization | Separate upstream pattern/bracketing/trichotomy and ellipse modes |
 | PolyLine | `PolyLine` | Construction, approximation, transformations, projection and intersection | Incremental append API and direct convenience conversions |
@@ -59,7 +59,7 @@ queries instead of a C++ virtual base-class hierarchy.
 
 ## Recommended remaining work before release
 
-1. **Remaining core constructors:** forward clothoid fitting,
+1. **Core constructors — completed:** forward clothoid fitting,
    circle/biarc three-point fitting and G¹ waypoint construction.
 2. **Public differential geometry and diagnostics:** expose
    analytic derivatives, extrema and curvature integrals already

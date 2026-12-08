@@ -119,6 +119,67 @@ impl CompositeCurve {
         Self::new(*curve.segments(), Continuity::G2)
     }
 
+    /// Interpolate explicit waypoint poses using one G¹ clothoid per
+    /// interval. Curvature need not be continuous at a waypoint.
+    pub fn from_g1_poses(poses: &[crate::Pose]) -> Result<Self, Error> {
+        if poses.len() < 2 {
+            return Err(Error::InsufficientPoints);
+        }
+        let segments = poses
+            .windows(2)
+            .map(|p| Clothoid::fit_g1(p[0], p[1]))
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::new(segments, Continuity::G1)
+    }
+
+    /// Interpolate points using the upstream ClothoidList G¹ construction:
+    /// estimate each waypoint tangent using neighboring three-point
+    /// biarcs, then fit one clothoid per interval.
+    /// Repeating the initial point at the end imposes a shared seam tangent.
+    pub fn interpolate_g1(points: &[crate::Point]) -> Result<Self, Error> {
+        use crate::{Biarc, Pose};
+        if points.len() < 2 {
+            return Err(Error::InsufficientPoints);
+        }
+        if points.iter().any(|p| !p.is_finite()) {
+            return Err(Error::NonFiniteInput);
+        }
+        if points.windows(2).any(|p| p[0] == p[1]) {
+            return Err(Error::CoincidentEndpoints);
+        }
+        if points.len() == 2 {
+            return Self::new(
+                [Clothoid::segment_between(points[0], points[1])?],
+                Continuity::G1,
+            );
+        }
+        let mut headings = Vec::with_capacity(points.len());
+        let mut first = 0.;
+        let mut last = 0.;
+        for (i, p) in points.windows(3).enumerate() {
+            let b = Biarc::fit_three_points(p[0], p[1], p[2])?;
+            if i == 0 {
+                first = b.start().heading;
+            }
+            headings.push(b.arcs()[1].start().heading);
+            last = b.end()?.pose.heading;
+        }
+        if points.first() == points.last() {
+            let n = points.len();
+            let seam = Biarc::fit_three_points(points[n - 2], points[0], points[1])?;
+            first = seam.arcs()[1].start().heading;
+            last = first;
+        }
+        headings.insert(0, first);
+        headings.push(last);
+        let poses: Vec<_> = points
+            .iter()
+            .zip(headings)
+            .map(|(&position, heading)| Pose { position, heading })
+            .collect();
+        Self::from_g1_poses(&poses)
+    }
+
     pub fn segments(&self) -> &[Clothoid] {
         &self.segments
     }

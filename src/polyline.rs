@@ -5,7 +5,7 @@
 
 use crate::{
     ArcLengthCurve, BoundingBox, Clothoid, CompositeCurve, Continuity, CurveSample, Error,
-    Intersection, Point, Pose, Projection,
+    Intersection, Point, Projection,
 };
 
 /// A nonempty piecewise-linear planar curve. Consecutive duplicate
@@ -27,24 +27,7 @@ impl PolyLine {
         }
         let segments = points
             .windows(2)
-            .map(|p| {
-                let dx = p[1].x - p[0].x;
-                let dy = p[1].y - p[0].y;
-                let l = dx.hypot(dy);
-                if l == 0. {
-                    return Err(Error::CoincidentEndpoints);
-                }
-                if !l.is_finite() {
-                    return Err(Error::NumericalRange);
-                }
-                Clothoid::segment(
-                    Pose {
-                        position: p[0],
-                        heading: dy.atan2(dx),
-                    },
-                    l,
-                )
-            })
+            .map(|p| Clothoid::segment_between(p[0], p[1]))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             vertices: points.to_vec(),

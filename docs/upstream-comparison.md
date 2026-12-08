@@ -29,6 +29,7 @@ python3 scripts/upstream/generate_splines.py /tmp/clothoid-upstream-build/refere
 python3 scripts/upstream/generate_geometry.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_singular_offsets.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_path_families.py /tmp/clothoid-upstream-build/reference
+python3 scripts/upstream/generate_constructors.py /tmp/clothoid-upstream-build/reference
 python3 scripts/upstream/generate_biarc_splines.py /tmp/clothoid-upstream-build/reference
 cargo test --test upstream -- --nocapture
 ```
@@ -290,6 +291,36 @@ one-dimensional constrained problem, not a translation of every C++
 optimization variant. Polyline approximation uses the exact circular
 sagitta or a conservative curvature bound; vertex counts need not match
 the upstream heuristic.
+
+### Additional constructors
+
+The original C++ circle, biarc and G¹ list constructors are called
+directly in the adapter. Across 34 circle constructions, 45 three-point
+biarcs and 5 waypoint lists, the largest absolute length, curvature,
+curvature-rate or angle differences (respectively, as applicable) are
+
+| Corpus | Cases | Maximum parameter difference |
+| --- | ---: | ---: |
+| Circular arc fits | 34 | $2.45\times10^{-14}$ |
+| Three-point biarcs | 45 | $2.11\times10^{-14}$ |
+| G¹ lists | 5 | $9.95\times10^{-14}$ |
+
+For the forward problem, 21 endpoints are generated independently
+using known clothoid parameters and the pinned C++ evaluator. The
+Rust fit preserves the initial curvature exactly, reconstructing
+the source length and curvature rate to within $2.23\times10^{-15}$
+in this corpus. All endpoints pass the normalized geometric check.
+
+In the pinned [Fresnel.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/Fresnel.cc)
+forward method, the residual subtracts the trial curvature recorded
+in the derivative structure from the class curvature just updated
+by the trial G¹ fit. It therefore does not compare against the
+requested curvature. On 18 of the 21 cases the method reports
+success but the initial curvature differs from the input (maximum
+absolute difference approximately 0.0596). Rust uses the requested
+dimensionless curvature as the residual target. The comparison
+against independently known source parameters, rather than the
+invalid trial result, is the authority for this test.
 
 ## Performance comparison
 

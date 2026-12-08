@@ -43,6 +43,37 @@ impl Biarc {
         best.ok_or(Error::NoConvergence)
     }
 
+    /// Interpolate three ordered positions with two circular arcs,
+    /// using the stationary bending-energy construction of upstream
+    /// `Biarc::build_3P`. The middle point is the G¹ join. Near sharp
+    /// reversals multiple stationary solutions may exist.
+    pub fn fit_three_points(start: Point, middle: Point, end: Point) -> Result<Self, Error> {
+        let (la, wa) = crate::constructors::chord(start, middle)?;
+        let (lb, wb) = crate::constructors::chord(middle, end)?;
+        let turn = relative_angle(wb, wa);
+        let turn = if (turn.abs() - std::f64::consts::PI).abs() <= 8. * f64::EPSILON {
+            std::f64::consts::PI
+        } else {
+            turn
+        };
+        let angle = turn.abs();
+        let a = three_point_half_angle(la, lb, angle).ok_or(Error::NoConvergence)?;
+        let pose = Pose {
+            position: start,
+            heading: wa - turn.signum() * a,
+        };
+        let first = Clothoid::fit_circle_g1(pose, middle)?;
+        let second = Clothoid::fit_circle_g1(first.end()?.pose, end)?;
+        let length = first.length() + second.length();
+        if !length.is_finite() || length <= first.length() {
+            return Err(Error::NumericalRange);
+        }
+        Ok(Self {
+            arcs: [first, second],
+            length,
+        })
+    }
+
     pub fn arcs(&self) -> &[Clothoid; 2] {
         &self.arcs
     }
@@ -90,6 +121,78 @@ impl ArcLengthCurve for Biarc {
     fn sample(&self, s: f64) -> Result<CurveSample, Error> {
         self.sample(s)
     }
+}
+
+// Stationarity equation and derivatives from upstream Biarc.cc and
+// Biarc.hxx (copyright 2020 Enrico Bertolazzi and Marco Frego).
+// Scaling the two inverse lengths keeps the Halley residual dimensionless.
+fn three_point_half_angle(la: f64, lb: f64, omega: f64) -> Option<f64> {
+    if omega == 0. {
+        return Some(0.);
+    }
+    let scale = la.max(lb);
+    let seed = omega * (la / scale) / (la / scale + lb / scale);
+    let scale = la.min(lb);
+    let wa = scale / la;
+    let wb = scale / lb;
+    let g = |x: f64| {
+        let (s, c) = x.sin_cos();
+        [s + x * c, 2. * c - x * s, -3. * s - x * c]
+    };
+    let value = |a: f64| {
+        let g0 = g(a);
+        let g1 = g(omega - a);
+        [
+            wa * g0[0] - wb * g1[0],
+            wa * g0[1] + wb * g1[1],
+            wa * g0[2] - wb * g1[2],
+        ]
+    };
+    let mut a = seed;
+    for _ in 0..20 {
+        let [f, df, ddf] = value(a);
+        if f.abs() <= 2e-14 {
+            return Some(a);
+        }
+        let h = df * f / (df * df - 0.5 * f * ddf);
+        let next = a - h;
+        if !next.is_finite() || next < 0. || next > omega {
+            break;
+        }
+        a = next;
+    }
+    // Non-monotone near a reversal. Preserve the upstream root
+    // preference by choosing the bracket nearest the weighted seed.
+    let mut prior = (0., value(0.)[0]);
+    let mut roots = Vec::new();
+    for i in 1..=128 {
+        let x = omega * i as f64 / 128.;
+        let f = value(x)[0];
+        if f.abs() <= 2e-14 {
+            roots.push(x);
+        }
+        if f.signum() != prior.1.signum() {
+            let (mut lo, mut hi, mut flo) = (prior.0, x, prior.1);
+            for _ in 0..64 {
+                let mid = lo + 0.5 * (hi - lo);
+                let fm = value(mid)[0];
+                if fm.abs() <= 2e-14 || mid == lo || mid == hi {
+                    roots.push(mid);
+                    break;
+                }
+                if fm.signum() == flo.signum() {
+                    lo = mid;
+                    flo = fm;
+                } else {
+                    hi = mid;
+                }
+            }
+        }
+        prior = (x, f);
+    }
+    roots
+        .into_iter()
+        .min_by(|a, b| (a - seed).abs().total_cmp(&(b - seed).abs()))
 }
 
 fn sinc(x: f64) -> f64 {

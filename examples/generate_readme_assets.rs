@@ -1358,6 +1358,133 @@ fn biarc_periodic() -> String {
     finish(out)
 }
 
+fn additional_constructors() -> String {
+    let start = Pose::new(0., 0., 0.2);
+    let end = Point::new(2., 1.);
+    let forward = Clothoid::fit_forward(start, 0.15, end).unwrap();
+    let points = [
+        Point::new(0., 0.),
+        Point::new(0.2, 0.8),
+        Point::new(2.8, 0.6),
+    ];
+    let circle = Clothoid::fit_circle_three_points(points[0], points[1], points[2]).unwrap();
+    let biarc = clothoid::Biarc::fit_three_points(points[0], points[1], points[2]).unwrap();
+    let knots = [
+        Point::new(0., 0.),
+        Point::new(0.6, 0.3),
+        Point::new(1.6, 1.),
+        Point::new(2.5, 0.4),
+        Point::new(3.4, 0.6),
+    ];
+    let list = CompositeCurve::interpolate_g1(&knots).unwrap();
+    let mut out = figure(
+        900,
+        328,
+        "Additional curve constructors",
+        "Forward clothoid with prescribed starting curvature, circular and biarc interpolants through three points, and a G1 clothoid list through five waypoints.",
+    );
+    text(
+        &mut out,
+        28.,
+        35.,
+        "From prescribed geometry to fitted curves",
+        23.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    text(&mut out, 28., 68., "Forward clothoid", 16., INK, "");
+    let path = sample(&forward, 240);
+    let m = Mapping::new(&path, 34., 93., 244., 158.);
+    stroke_path(&mut out, &path, |p| m.map(p), TEAL, 3.8, "");
+    let p0 = m.map(start.position);
+    let p1 = m.map(end);
+    line(
+        &mut out,
+        p0,
+        Point::new(
+            p0.x + 37. * start.heading.cos(),
+            p0.y - 37. * start.heading.sin(),
+        ),
+        ORANGE,
+        2.,
+        r#"stroke-dasharray="5 3""#,
+    );
+    dot(&mut out, p0, 5., ORANGE, BG);
+    dot(&mut out, p1, 5., INK, BG);
+    text(
+        &mut out,
+        28.,
+        279.,
+        "Start pose + κ₀ = 0.15",
+        14.,
+        ORANGE,
+        "",
+    );
+    text(&mut out, 28., 303., "Free final tangent", 12., MUTED, "");
+    text(&mut out, 322., 68., "Three ordered points", 16., INK, "");
+    let a = sample(&circle, 240);
+    let b = sample(&biarc, 240);
+    let range: Vec<_> = a.iter().chain(&b).copied().collect();
+    let m = Mapping::new(&range, 330., 93., 244., 158.);
+    stroke_path(
+        &mut out,
+        &a,
+        |p| m.map(p),
+        MUTED,
+        2.5,
+        r#"stroke-dasharray="5 4""#,
+    );
+    stroke_path(&mut out, &b, |p| m.map(p), ORANGE, 3.5, "");
+    for p in points {
+        dot(&mut out, m.map(p), 5., INK, BG);
+    }
+    text(&mut out, 322., 279., "Dashed: circle", 14., MUTED, "");
+    text(
+        &mut out,
+        322.,
+        301.,
+        "Orange: two circular arcs",
+        12.,
+        ORANGE,
+        "",
+    );
+    text(&mut out, 616., 68., "G¹ clothoid list", 16., INK, "");
+    let path = sample(&list, 320);
+    let m = Mapping::new(&path, 624., 93., 244., 158.);
+    for (i, seg) in list.segments().iter().enumerate() {
+        stroke_path(
+            &mut out,
+            &sample(seg, 100),
+            |p| m.map(p),
+            if i % 2 == 0 { TEAL } else { ORANGE },
+            3.4,
+            "",
+        );
+    }
+    for &p in &knots {
+        dot(&mut out, m.map(p), 4.5, INK, BG);
+    }
+    text(
+        &mut out,
+        616.,
+        279.,
+        "One clothoid per interval",
+        14.,
+        TEAL,
+        "",
+    );
+    text(
+        &mut out,
+        616.,
+        303.,
+        "Shared tangent at each knot",
+        12.,
+        MUTED,
+        "",
+    );
+    finish(out)
+}
+
 fn path_families() -> String {
     let start = Pose::new(0., 0., 0.4);
     let end = Pose::new(3., 0.5, -0.7);
@@ -2002,6 +2129,10 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/geometry-detail.svg", geometry_detail())?;
     fs::write("docs/assets/singular-offsets.svg", singular_offsets())?;
     fs::write("docs/assets/path-families.svg", path_families())?;
+    fs::write(
+        "docs/assets/additional-constructors.svg",
+        additional_constructors(),
+    )?;
     fs::write("docs/assets/aabb-hierarchy.svg", aabb_hierarchy())?;
     println!("Regenerated README and technical documentation SVG assets.");
     Ok(())

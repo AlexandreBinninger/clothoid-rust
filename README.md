@@ -111,8 +111,8 @@ fn main() -> Result<(), clothoid::Error> {
 | --- | --- |
 | **Curve primitives** | Clothoid, straight segment, circle arc, biarc, polyline; position, heading, curvature, tangent and normal |
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
-| **Hermite fitting** | $G^1$ single-clothoid fitting; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
-| **Splines** | Multi-point $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; local and open/periodic variational P1–P3 $G^1$ biarc splines |
+| **Hermite fitting** | $G^1$ single-clothoid and forward fitting; line, circle and three-point biarc constructors; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
+| **Splines** | Multi-point $G^1$ clothoid lists; $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; local and open/periodic variational P1–P3 $G^1$ biarc splines |
 | **Bounded-curvature paths** | Two-point Dubins (six families) and free-heading three-point Dubins |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes, regular and cusp-aware ISO offsets, tolerance-based polyline approximation |
@@ -222,6 +222,7 @@ cargo run --example fit_spline_optimized
 cargo run --example fit_biarc_optimized
 cargo run --example geometry_operations
 cargo run --example path_families
+cargo run --example fit_constructors
 cargo run --example spatial_queries
 ```
 
@@ -267,6 +268,16 @@ approximates a smooth curve to a spatial tolerance. See
 [path families](docs/path-families.md) for the mathematical formulation
 and original research.
 
+### Additional curve constructors
+
+![Forward clothoid, three-point circle and biarc, and a G1 waypoint list](docs/assets/additional-constructors.svg)
+
+The upstream line and circle constructors, three-point biarc fitting,
+forward clothoid fitting with prescribed initial curvature, and
+$G^1$ waypoint lists are now available. See
+[additional constructors](docs/interpolation.md#additional-curve-constructors)
+for the formulas and examples.
+
 ## Numerical accuracy
 
 The Rust port is tested against both independent high-precision references
@@ -286,6 +297,8 @@ optional; everyday Rust tests run offline without C++.
 | Regular offset projection and intersection comparisons | 48 |
 | Singular offset projection and intersection comparisons | 21 |
 | Dubins / three-point Dubins / polyline comparisons | 83 / 16 / 9 |
+| Circle constructors / three-point biarcs / G¹ lists | 34 / 45 / 5 |
+| Independent forward-fitting endpoints | 21 |
 
 See [numerical methods](docs/numerics.md) and the
 [upstream comparison report](docs/upstream-comparison.md) for measured

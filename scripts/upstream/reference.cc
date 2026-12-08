@@ -265,6 +265,67 @@ int main(int argc, char** argv) {
         std::sort(hits.begin(),hits.end());
         out << ',' << hits.size();
         for (const auto& hit : hits) out << ',' << hit.first << ',' << hit.second;
+      } else if (type == 'A' || type == 'C' || type == 'K') {
+        double x0,y0,x1,y1,x2,y2,theta;
+        bool ok=false;
+        G2lib::CircleArc circle("circle_constructor_reference");
+        if (type == 'A') {
+          if (!(in >> x0 >> y0 >> theta >> x1 >> y1)) return 2;
+          ok=circle.build_G1(x0,y0,theta,x1,y1);
+        } else {
+          if (!(in >> x0 >> y0 >> x1 >> y1 >> x2 >> y2)) return 2;
+          if (type=='C') ok=circle.build_3P(x0,y0,x1,y1,x2,y2);
+          else {
+            G2lib::Biarc biarc("three_point_biarc_reference");
+            ok=biarc.build_3P(x0,y0,x1,y1,x2,y2);
+            if (ok) out << ',' << biarc.length() << ',' << biarc.C0().length()
+                << ',' << biarc.C1().length() << ',' << biarc.C0().kappa_begin()
+                << ',' << biarc.C1().kappa_begin() << ',' << biarc.theta_begin()
+                << ',' << biarc.theta_middle() << ',' << biarc.theta_end();
+          }
+        }
+        if (!ok) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        if (type!='K') out << ',' << circle.length() << ',' << circle.kappa_begin()
+                            << ',' << circle.theta_begin() << ',' << circle.theta_end();
+      } else if (type == 'M') {
+        // Generate an independent endpoint from known C++ curve parameters,
+        // then record whether the pinned forward solver preserves them.
+        double x0,y0,theta,k,dk,l;
+        if (!(in >> x0 >> y0 >> theta >> k >> dk >> l)) return 2;
+        G2lib::ClothoidCurve source("forward_source"), fit("forward_fit");
+        source.build(x0,y0,theta,k,dk,l);
+        double x1=source.x_end(), y1=source.y_end();
+        out << ',' << x1 << ',' << y1;
+        bool ok=false;
+        try { ok=fit.build_forward(x0,y0,theta,k,x1,y1); }
+        catch (...) { ok=false; }
+        out << ',' << int(ok);
+        if (ok) out << ',' << fit.length() << ',' << fit.kappa_begin()
+                    << ',' << fit.dkappa();
+      } else if (type == 'J') {
+        int mode,n;
+        if (!(in >> mode >> n) || n<2) return 2;
+        std::vector<double> x(n),y(n),theta(n);
+        for (int i=0;i<n;++i) {
+          if (!(in >> x[i] >> y[i])) return 2;
+          if (mode==1 && !(in >> theta[i])) return 2;
+        }
+        G2lib::ClothoidList curve("g1_list_reference");
+        bool ok=mode==1 ? curve.build_G1(n,x.data(),y.data(),theta.data())
+                        : curve.build_G1(n,x.data(),y.data());
+        if (!ok) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        out << ',' << curve.length();
+        for (int i=0;i<n-1;++i) {
+          const auto& c=curve.get(i);
+          out << ',' << c.length() << ',' << c.kappa_begin() << ',' << c.dkappa()
+              << ',' << c.theta_begin();
+        }
       } else if (type == 'U') {
         double x0,y0,th0,x1,y1,th1,k;
         if (!(in >> x0 >> y0 >> th0 >> x1 >> y1 >> th1 >> k)) return 2;
