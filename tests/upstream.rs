@@ -786,11 +786,17 @@ fn upstream_optimized_biarc_geometry_comparison() {
     let mut max_difference = 0.0_f64;
     let mut sums = [0.; 3];
     let mut points = Vec::new();
+    let mut group_count = 0;
     for line in include_str!("data/upstream_biarc_optimized_geometry.csv")
         .lines()
         .skip(1)
     {
         let v: Vec<_> = line.split(',').collect();
+        let (mode, periodic) = match v[0].strip_prefix("Periodic") {
+            Some(mode) => (mode, true),
+            None => (v[0], false),
+        };
+        let interval_count = if periodic { 6 } else { 4 };
         let start = Pose::new(f(&v, 1), f(&v, 2), f(&v, 3));
         let end = Pose::new(f(&v, 4), f(&v, 5), f(&v, 6));
         let curve = Biarc::fit_g1(start, end).unwrap();
@@ -806,7 +812,7 @@ fn upstream_optimized_biarc_geometry_comparison() {
             max_difference = max_difference.max(d);
             assert!(d < 1e-10, "fixed-heading biarc disparity {v:?}");
         }
-        if count % 4 == 0 {
+        if group_count == 0 {
             points.clear();
             sums = [0.; 3];
             points.push(start.position);
@@ -817,18 +823,26 @@ fn upstream_optimized_biarc_geometry_comparison() {
         sums[1] += l0 * k0.abs() + l1 * k1.abs();
         sums[2] += l0 * k0 * k0 + l1 * k1 * k1;
         count += 1;
-        if count % 4 == 0 {
-            let (objective, index) = match v[0] {
+        group_count += 1;
+        if group_count == interval_count {
+            let (objective, index) = match mode {
                 "Length" => (BiarcObjective::Length, 0),
                 "AbsoluteCurvature" => (BiarcObjective::AbsoluteCurvature, 1),
                 "BendingEnergy" => (BiarcObjective::BendingEnergy, 2),
                 _ => panic!("unexpected objective"),
             };
-            let optimized = BiarcSpline::interpolate_optimized(&points, objective).unwrap();
+            let optimized = if periodic {
+                BiarcSpline::interpolate_periodic(&points, objective)
+            } else {
+                BiarcSpline::interpolate_optimized(&points, objective)
+            }
+            .unwrap();
             assert!((optimized.objective_value(objective) - sums[index]).abs() < 1e-7);
+            group_count = 0;
         }
     }
-    assert_eq!(count, 12);
+    assert_eq!(count, 30);
+    assert_eq!(group_count, 0);
     println!(
         "Optimized biarc geometry: {count} fixed-heading cases; max difference {max_difference:e}"
     );

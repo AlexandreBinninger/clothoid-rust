@@ -220,3 +220,157 @@ fn optimized_biarc_large_spline() {
         assert!(spline.objective_value(objective) <= initial.objective_value(objective) + 1e-8);
     }
 }
+
+fn verify_periodic(spline: &BiarcSpline, points: &[Point], winding: f64) {
+    assert_eq!(spline.as_composite().continuity(), Continuity::G1);
+    assert_eq!(spline.as_composite().segments().len(), 2 * points.len());
+    assert_eq!(spline.waypoint_parameters().len(), points.len() + 1);
+    for (&s, p) in spline
+        .waypoint_parameters()
+        .iter()
+        .zip(points.iter().chain(points.first()))
+    {
+        let q = spline.sample(s).unwrap().pose.position;
+        close(q.x, p.x, 1e-9);
+        close(q.y, p.y, 1e-9);
+    }
+    // Heading values can differ by a full turn across explicitly
+    // constructed arcs. Measure total signed curvature instead.
+    let turning = spline
+        .as_composite()
+        .segments()
+        .iter()
+        .map(|arc| arc.initial_curvature() * arc.length())
+        .sum::<f64>();
+    close(turning, winding, 1e-9);
+    let a = spline.sample(0.).unwrap().pose.heading;
+    let b = spline.sample(spline.length()).unwrap().pose.heading;
+    assert!((b - a).sin().abs() < 1e-10 && (b - a).cos() > 0.);
+}
+
+#[test]
+fn periodic_biarcs_on_circles_in_both_directions() {
+    use clothoid::BiarcObjective::*;
+    use std::f64::consts::TAU;
+    for count in [3, 4, 9, 16] {
+        for sign in [-1., 1.] {
+            let mut points: Vec<_> = (0..count)
+                .map(|i| {
+                    let t = sign * TAU * i as f64 / count as f64;
+                    Point::new(2. * t.cos(), 2. * t.sin())
+                })
+                .collect();
+            for objective in [Length, AbsoluteCurvature, BendingEnergy] {
+                let spline = BiarcSpline::interpolate_periodic(&points, objective).unwrap();
+                verify_periodic(&spline, &points, sign * TAU);
+                close(spline.length(), 2. * TAU, 1e-9);
+                close(spline.objective_value(AbsoluteCurvature), TAU, 1e-9);
+                close(spline.objective_value(BendingEnergy), TAU / 2., 1e-9);
+                points.push(points[0]);
+                let repeated = BiarcSpline::interpolate_periodic(&points, objective).unwrap();
+                assert_eq!(spline, repeated);
+                points.pop();
+            }
+        }
+    }
+}
+
+#[test]
+fn periodic_biarcs_stationarity_and_cyclic_reindexing() {
+    use clothoid::BiarcObjective::*;
+    use std::f64::consts::TAU;
+    let mut points = [
+        Point::new(0., 0.),
+        Point::new(2., -0.4),
+        Point::new(3., 0.9),
+        Point::new(2.6, 2.1),
+        Point::new(0.4, 2.7),
+        Point::new(-0.7, 1.0),
+    ];
+    for objective in [Length, AbsoluteCurvature, BendingEnergy] {
+        let spline = BiarcSpline::interpolate_periodic(&points, objective).unwrap();
+        verify_periodic(&spline, &points, TAU);
+        let value = spline.objective_value(objective);
+        points.rotate_left(2);
+        let shifted = BiarcSpline::interpolate_periodic(&points, objective).unwrap();
+        close(shifted.objective_value(objective), value, 1e-7);
+        points.rotate_right(2);
+        let mut poses: Vec<_> = spline
+            .waypoint_parameters()
+            .iter()
+            .take(points.len())
+            .zip(points)
+            .map(|(&s, position)| Pose {
+                position,
+                heading: spline.sample(s).unwrap().pose.heading,
+            })
+            .collect();
+        // Perturb one periodic knot, including the shared seam.
+        for i in 0..poses.len() {
+            let h = poses[i].heading;
+            for delta in [-1e-4, 1e-4] {
+                poses[i].heading = h + delta;
+                poses.push(poses[0]);
+                let candidate = BiarcSpline::from_poses(&poses)
+                    .unwrap()
+                    .objective_value(objective);
+                assert!(
+                    candidate + 1e-8 >= value,
+                    "{objective:?}, knot {i}: {candidate} < {value}"
+                );
+                poses.pop();
+            }
+            poses[i].heading = h;
+        }
+    }
+}
+
+#[test]
+fn periodic_biarcs_zero_winding_and_invalid_input() {
+    use clothoid::BiarcObjective::*;
+    use std::f64::consts::TAU;
+    let points: Vec<_> = (0..20)
+        .map(|i| {
+            let t = TAU * i as f64 / 20.;
+            Point::new(2. * t.sin(), (2. * t).sin())
+        })
+        .collect();
+    let reverse = [
+        Point::new(0., 0.),
+        Point::new(1., 0.),
+        Point::new(0.5, 0.),
+        Point::new(0., 1.),
+    ];
+    for objective in [Length, AbsoluteCurvature, BendingEnergy] {
+        let spline = BiarcSpline::interpolate_periodic(&points, objective).unwrap();
+        verify_periodic(&spline, &points, 0.);
+        assert_eq!(
+            BiarcSpline::interpolate_periodic(&points[..2], objective),
+            Err(Error::InsufficientPoints)
+        );
+        assert_eq!(
+            BiarcSpline::interpolate_periodic(&reverse, objective),
+            Err(Error::NoConvergence)
+        );
+        assert_eq!(
+            BiarcSpline::interpolate_periodic(&[points[0], points[1], points[1]], objective),
+            Err(Error::CoincidentEndpoints)
+        );
+    }
+}
+
+#[test]
+fn periodic_biarcs_large_ellipse() {
+    use clothoid::BiarcObjective::*;
+    use std::f64::consts::TAU;
+    let points: Vec<_> = (0..700)
+        .map(|i| {
+            let t = TAU * i as f64 / 700.;
+            Point::new(3. * t.cos(), 2. * t.sin())
+        })
+        .collect();
+    for objective in [Length, AbsoluteCurvature, BendingEnergy] {
+        let spline = BiarcSpline::interpolate_periodic(&points, objective).unwrap();
+        verify_periodic(&spline, &points, TAU);
+    }
+}

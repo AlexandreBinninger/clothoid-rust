@@ -141,7 +141,7 @@ fn balanced(start: Pose, end: Pose, chord: f64, phi0: f64, phi1: f64) -> Result<
 mod variational;
 pub use variational::BiarcObjective;
 
-/// An open G¹ spline of biarcs, with prescribed, locally estimated or
+/// A G¹ spline of biarcs, with prescribed, locally estimated or
 /// variationally optimized waypoint tangents.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BiarcSpline {

@@ -191,15 +191,17 @@ chord-weighted tangent guess. The P1–P3 optimizer is instead adapted
 from the authors' [2021 biarc spline paper](https://doi.org/10.14733/cadaps.2021.66-85).
 Our generator fits the three objectives in Rust, then sends the
 resulting fixed tangent poses to the pinned C++ `Biarc::build`.
-Across 12 such biarcs, the largest absolute difference in arc lengths
-and signed curvatures is $4.44\times10^{-16}$. The integrated objectives
+Across 30 such biarcs (12 open and 18 periodic), the largest absolute
+difference in arc lengths and signed curvatures is $1.23\times10^{-15}$. The integrated objectives
 also agree at the corresponding poses. This checks the geometry, not
 optimizer parity with C++.
 
 Independent tests cover the paper's example waypoint sets, rounded P1
 and P3 reference targets where reproduced, analytically minimal turning
 on right-angle data, derivative finite differences, local stationarity,
-rigid-motion and scale invariance, and a 700-point spline. The underlying
+rigid-motion and scale invariance, periodic seam continuity, clockwise
+and counterclockwise circles, a zero-winding loop, cyclic reindexing,
+and 700-point open and closed splines. The underlying
 nonlinear solver and smoothing schedule differ from the published
 IPOPT experiments; the nonconvex bending-energy target can converge to
 a different local minimum, and the P2 result is reported as the exact,

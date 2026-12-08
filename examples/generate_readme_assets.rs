@@ -1262,6 +1262,102 @@ fn biarc_optimization() -> String {
     finish(out)
 }
 
+fn biarc_periodic() -> String {
+    let points = [
+        Point::new(0., 0.),
+        Point::new(2., -0.4),
+        Point::new(3., 0.9),
+        Point::new(2.6, 2.1),
+        Point::new(0.4, 2.7),
+        Point::new(-0.7, 1.0),
+    ];
+    let spline = BiarcSpline::interpolate_periodic(&points, BiarcObjective::BendingEnergy).unwrap();
+    let path = sample(&spline, 400);
+    let mapping = Mapping::new(&path, 70., 78., 384., 234.);
+    let mut out = figure(
+        900,
+        354,
+        "Periodic biarc spline",
+        "A closed biarc spline with a common tangent at the seam. The cyclic Hessian couples adjacent headings, including the first and last.",
+    );
+    text(
+        &mut out,
+        28.,
+        35.,
+        "Periodic biarcs: one shared tangent at the seam",
+        23.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    text(&mut out, 28., 64., "Closed G¹ geometry", 15., TEAL, "");
+    stroke_path(&mut out, &path, |p| mapping.map(p), TEAL, 3.8, "");
+    for &p in &points[1..] {
+        dot(&mut out, mapping.map(p), 5., INK, BG);
+    }
+    let seam = spline.sample(0.).unwrap();
+    let t = seam.tangent();
+    let p = mapping.map(points[0]);
+    let tangent = Point::new(t.x, -t.y);
+    line(
+        &mut out,
+        Point::new(p.x - 30. * tangent.x, p.y - 30. * tangent.y),
+        Point::new(p.x + 46. * tangent.x, p.y + 46. * tangent.y),
+        ORANGE,
+        2.4,
+        r#"stroke-dasharray="6 4""#,
+    );
+    dot(&mut out, p, 6., ORANGE, BG);
+    text(
+        &mut out,
+        28.,
+        327.,
+        "Orange: shared start/end tangent",
+        13.,
+        MUTED,
+        "",
+    );
+    text(&mut out, 510., 64., "Cyclic Hessian", 15., TEAL, "");
+    let (x, y, cell) = (565., 91., 33.);
+    for r in 0..6_u32 {
+        for c in 0..6_u32 {
+            let corner = (r == 0 && c == 5) || (r == 5 && c == 0);
+            let fill = if corner {
+                ORANGE
+            } else if r.abs_diff(c) <= 1 {
+                TEAL
+            } else {
+                GRID
+            };
+            write!(
+                out,
+                r#"<rect x="{}" y="{}" width="29" height="29" rx="3" fill="{fill}"/>"#,
+                x + cell * c as f64,
+                y + cell * r as f64
+            )
+            .unwrap();
+        }
+    }
+    text(
+        &mut out,
+        510.,
+        309.,
+        "Orange: first/last knot coupling",
+        13.,
+        MUTED,
+        "",
+    );
+    text(
+        &mut out,
+        510.,
+        329.,
+        "Linear-time bordered Newton solve",
+        13.,
+        INK,
+        "",
+    );
+    finish(out)
+}
+
 fn geometry_detail() -> String {
     let c = Clothoid::new(Pose::new(0., 0., 0.12), -0.15, 0.18, 4.2).unwrap();
     let p = sample(&c, 320);
@@ -1621,6 +1717,7 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/spline-curvature.svg", spline_curvature())?;
     fs::write("docs/assets/spline-optimization.svg", spline_optimization())?;
     fs::write("docs/assets/biarc-optimization.svg", biarc_optimization())?;
+    fs::write("docs/assets/biarc-periodic.svg", biarc_periodic())?;
     fs::write("docs/assets/geometry-detail.svg", geometry_detail())?;
     fs::write("docs/assets/aabb-hierarchy.svg", aabb_hierarchy())?;
     println!("Regenerated README and technical documentation SVG assets.");

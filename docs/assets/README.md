@@ -21,10 +21,11 @@ spiral uses the standard Fresnel normalization $\kappa(s)=\pi s$.
 | [Spline curvature](spline-curvature.svg) | A waypoint spline and its continuous piecewise-linear curvature |
 | [Variational splines](spline-optimization.svg) | The same waypoints with three upstream optimization objectives and their curvature profiles |
 | [Biarc optimization](biarc-optimization.svg) | Three published biarc objectives, waypoint paths and piecewise-constant curvature |
+| [Periodic biarcs](biarc-periodic.svg) | Closed spline, shared seam tangent and cyclic Hessian |
 | [Geometry detail](geometry-detail.svg) | A computed bounding box, parallel offset and closest-point projection |
 | [AABB hierarchy](aabb-hierarchy.svg) | A region query through a schematic median-split tree of sixteen spatially ordered segments |
 
-Regenerate all twelve composed SVGs (including the logo) from the repository
+Regenerate all thirteen composed SVGs (including the logo) from the repository
 root:
 
 ```sh

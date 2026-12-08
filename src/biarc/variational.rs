@@ -1,13 +1,13 @@
-//! Open biarc spline objectives from Bertolazzi, Frego and Biral (2021).
+//! Open and periodic biarc spline objectives from Bertolazzi, Frego and Biral (2021).
 //! See <https://doi.org/10.14733/cadaps.2021.66-85>, sections 3–4.
 //! The derivatives and banded Newton solver are an independent Rust
 //! implementation of the published mathematical formulation.
 
 use super::{BiarcSpline, balanced, relative_angle};
 use crate::{Error, Point, Pose};
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
-/// Variational objective for an open G¹ spline of balanced biarcs.
+/// Variational objective for a G¹ spline of balanced biarcs.
 ///
 /// P1–P3 refer to the authors' 2021 biarc paper, not the P1–P9
 /// objectives for G² clothoid splines.
@@ -32,7 +32,66 @@ impl BiarcSpline {
         points: &[Point],
         objective: BiarcObjective,
     ) -> Result<Self, Error> {
-        let (chords, bounds, mut theta) = setup(points)?;
+        Self::fit_optimized(points, objective, false)
+    }
+
+    /// Fit a closed G¹ biarc spline with a shared tangent at its seam.
+    /// At least three distinct consecutive points are required. The
+    /// first point may optionally be repeated at the end. The winding
+    /// of the tangent directions follows the unwrapped polygon chords.
+    /// Curvature is not constrained to be continuous at the seam.
+    pub fn interpolate_periodic(
+        points: &[Point],
+        objective: BiarcObjective,
+    ) -> Result<Self, Error> {
+        Self::fit_optimized(points, objective, true)
+    }
+
+    fn fit_optimized(
+        points: &[Point],
+        objective: BiarcObjective,
+        periodic: bool,
+    ) -> Result<Self, Error> {
+        let closed;
+        let points = if periodic {
+            let unique = if points.len() > 1 && points.first() == points.last() {
+                &points[..points.len() - 1]
+            } else {
+                points
+            };
+            if unique.len() < 3 {
+                return Err(Error::InsufficientPoints);
+            }
+            closed = unique
+                .iter()
+                .copied()
+                .chain(std::iter::once(unique[0]))
+                .collect::<Vec<_>>();
+            closed.as_slice()
+        } else {
+            points
+        };
+        let (chords, mut bounds, mut theta) = setup(points)?;
+        let winding = if periodic {
+            // Lift the first chord to the branch immediately following
+            // the last chord, then identify the terminal heading with
+            // the initial heading plus that integer number of turns.
+            let (dl, wl) = chords[chords.len() - 1];
+            let (dr, wr) = chords[0];
+            let delta = relative_angle(wr, wl);
+            if PI - delta.abs() <= 1e-12 {
+                return Err(Error::NoConvergence);
+            }
+            let turn = ((wl + delta - wr) / TAU).round() * TAU;
+            let (bound, guess) = knot_guess(dl, wl - turn, dr, wr);
+            bounds.pop();
+            theta.pop();
+            bounds[0] = bound;
+            theta[0] = guess;
+            Some(turn)
+        } else {
+            None
+        };
         let scale = match objective {
             BiarcObjective::Length => chords.iter().map(|c| c.0).fold(0., f64::max),
             BiarcObjective::BendingEnergy => {
@@ -46,7 +105,9 @@ impl BiarcSpline {
             &[0.]
         };
         for &epsilon in stages {
-            optimize(&mut theta, &chords, &bounds, objective, scale, epsilon)?;
+            optimize(
+                &mut theta, &chords, &bounds, objective, scale, epsilon, winding,
+            )?;
         }
         // Preserve the exact chord-relative angle branch used by
         // the optimization, rather than reselecting a biarc branch.
@@ -58,10 +119,15 @@ impl BiarcSpline {
             };
             let end = Pose {
                 position: points[i + 1],
-                heading: theta[i + 1],
+                heading: if i + 1 == theta.len() {
+                    theta[0] + winding.unwrap_or(0.)
+                } else {
+                    theta[i + 1]
+                },
             };
-            segments
-                .extend_from_slice(balanced(start, end, d, theta[i] - w, theta[i + 1] - w)?.arcs());
+            segments.extend_from_slice(
+                balanced(start, end, d, start.heading - w, end.heading - w)?.arcs(),
+            );
         }
         Self::from_segments(segments)
     }
@@ -121,17 +187,22 @@ fn setup(points: &[Point]) -> Result<Setup, Error> {
     }
     let mut theta = Vec::with_capacity(points.len());
     let mut bounds = Vec::with_capacity(points.len());
-    let margin = PI - 1e-6;
     for i in 0..points.len() {
         let (dl, wl) = chords[i.saturating_sub(1)];
         let (dr, wr) = chords[i.min(chords.len() - 1)];
-        let scale = dl.max(dr);
-        let bound = (wl.max(wr) - margin, wl.min(wr) + margin);
-        let guess = wl + (wr - wl) * (dl / scale) / (dl / scale + dr / scale);
-        theta.push(guess.clamp(bound.0, bound.1));
+        let (bound, guess) = knot_guess(dl, wl, dr, wr);
+        theta.push(guess);
         bounds.push(bound);
     }
     Ok((chords, bounds, theta))
+}
+
+fn knot_guess(dl: f64, wl: f64, dr: f64, wr: f64) -> (Bounds, f64) {
+    let margin = PI - 1e-6;
+    let scale = dl.max(dr);
+    let bound = (wl.max(wr) - margin, wl.min(wr) + margin);
+    let guess = wl + (wr - wl) * (dl / scale) / (dl / scale + dr / scale);
+    (bound, guess.clamp(bound.0, bound.1))
 }
 
 // Value and first two derivatives of a univariate function.
@@ -224,6 +295,7 @@ struct System {
     g: Vec<f64>,
     diag: Vec<f64>,
     off: Vec<f64>,
+    corner: f64, // coupling between first and last periodic knots
 }
 
 fn evaluate(
@@ -232,6 +304,7 @@ fn evaluate(
     objective: BiarcObjective,
     scale: f64,
     epsilon: f64,
+    winding: Option<f64>,
 ) -> System {
     let n = theta.len();
     let mut out = System {
@@ -239,10 +312,17 @@ fn evaluate(
         g: vec![0.; n],
         diag: vec![0.; n],
         off: vec![0.; n - 1],
+        corner: 0.,
     };
     let mut compensation = 0.;
     for (i, &(d, w)) in chords.iter().enumerate() {
-        let term = local(theta[i] - w, theta[i + 1] - w, d, objective, scale, epsilon);
+        let j = (i + 1) % n;
+        let theta_end = if j == 0 {
+            theta[0] + winding.unwrap_or(0.)
+        } else {
+            theta[j]
+        };
+        let term = local(theta[i] - w, theta_end - w, d, objective, scale, epsilon);
         // Compensated sum prevents long splines from losing the tiny
         // objective decreases near convergence.
         let corrected = term.value - compensation;
@@ -250,17 +330,27 @@ fn evaluate(
         compensation = (sum - out.value) - corrected;
         out.value = sum;
         out.g[i] += term.g[0];
-        out.g[i + 1] += term.g[1];
+        out.g[j] += term.g[1];
         out.diag[i] += term.h[0];
-        out.off[i] = term.h[1];
-        out.diag[i + 1] += term.h[2];
+        if j == 0 {
+            out.corner += term.h[1];
+        } else {
+            out.off[i] += term.h[1];
+        }
+        out.diag[j] += term.h[2];
     }
     out
 }
 
-// Damped LDL^T factorization of the tridiagonal Hessian on free
-// variables. Active variables disconnect their neighboring blocks.
-fn direction(sys: &System, active: &[bool], damping: f64) -> Option<Vec<f64>> {
+// Damped LDL^T of the tridiagonal Hessian on free variables.
+// Active variables disconnect their neighboring blocks.
+fn tridiagonal_solve(
+    diag: &[f64],
+    off: &[f64],
+    rhs: &[f64],
+    active: &[bool],
+    damping: f64,
+) -> Option<Vec<f64>> {
     let n = active.len();
     let mut piv = vec![0.; n];
     let mut sub = vec![0.; n - 1];
@@ -270,11 +360,11 @@ fn direction(sys: &System, active: &[bool], damping: f64) -> Option<Vec<f64>> {
             piv[i] = 1.;
             continue;
         }
-        piv[i] = sys.diag[i] + damping;
-        x[i] = -sys.g[i];
+        piv[i] = diag[i] + damping;
+        x[i] = rhs[i];
         if i > 0 && !active[i - 1] {
-            sub[i - 1] = sys.off[i - 1] / piv[i - 1];
-            piv[i] -= sub[i - 1] * sys.off[i - 1];
+            sub[i - 1] = off[i - 1] / piv[i - 1];
+            piv[i] -= sub[i - 1] * off[i - 1];
             x[i] -= sub[i - 1] * x[i - 1];
         }
         if !piv[i].is_finite() || piv[i] <= 0. {
@@ -288,6 +378,35 @@ fn direction(sys: &System, active: &[bool], damping: f64) -> Option<Vec<f64>> {
         }
     }
     Some(x)
+}
+
+fn direction(sys: &System, active: &[bool], damping: f64) -> Option<Vec<f64>> {
+    let rhs: Vec<_> = sys.g.iter().map(|g| -g).collect();
+    let n = active.len();
+    if sys.corner == 0. || active[0] || active[n - 1] {
+        return tridiagonal_solve(&sys.diag, &sys.off, &rhs, active, damping);
+    }
+    // Border the cyclic tridiagonal system at knot zero. With
+    // A = [a c^T; c B], eliminate B in two ordinary banded solves.
+    // The scalar Schur complement must be positive for SPD.
+    let mut coupling = vec![0.; n - 1];
+    coupling[0] = sys.off[0];
+    coupling[n - 2] = sys.corner;
+    let solve =
+        |r: &[f64]| tridiagonal_solve(&sys.diag[1..], &sys.off[1..], r, &active[1..], damping);
+    let y = solve(&rhs[1..])?;
+    let z = solve(&coupling)?;
+    let dot = |x: &[f64]| coupling.iter().zip(x).map(|(a, b)| a * b).sum::<f64>();
+    let schur = sys.diag[0] + damping - dot(&z);
+    if schur <= 0. || !schur.is_finite() {
+        return None;
+    }
+    let first = (rhs[0] - dot(&y)) / schur;
+    Some(
+        std::iter::once(first)
+            .chain(y.into_iter().zip(z).map(|(y, z)| y - z * first))
+            .collect(),
+    )
 }
 
 fn projected_norm(theta: &[f64], bounds: &[Bounds], gradient: &[f64]) -> f64 {
@@ -307,8 +426,9 @@ fn optimize(
     objective: BiarcObjective,
     scale: f64,
     epsilon: f64,
+    winding: Option<f64>,
 ) -> Result<(), Error> {
-    let mut sys = evaluate(theta, chords, objective, scale, epsilon);
+    let mut sys = evaluate(theta, chords, objective, scale, epsilon, winding);
     for _ in 0..200 {
         let active: Vec<_> = theta
             .iter()
@@ -351,7 +471,8 @@ fn optimize(
                         .map(|((&r, &t), &g)| g * (r - t))
                         .sum();
                     if slope < 0. {
-                        let candidate = evaluate(&trial, chords, objective, scale, epsilon);
+                        let candidate =
+                            evaluate(&trial, chords, objective, scale, epsilon, winding);
                         let change = candidate.value - sys.value;
                         let roundoff = 32. * f64::EPSILON * sys.value.abs();
                         // When function values round to the same number,
@@ -392,6 +513,40 @@ fn optimize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cyclic_newton_system_with_active_knots() {
+        let sys = System {
+            value: 0.,
+            g: vec![1., -2., 3., -4.],
+            diag: vec![5., 4., 6., 5.],
+            off: vec![1., -0.5, 2.],
+            corner: -1.5,
+        };
+        let damping = 0.2;
+        for mask in 0..16 {
+            let active: Vec<_> = (0..4).map(|i| mask & (1 << i) != 0).collect();
+            let step = direction(&sys, &active, damping).unwrap();
+            for i in 0..4 {
+                if active[i] {
+                    assert_eq!(step[i], 0.);
+                    continue;
+                }
+                let mut residual = sys.g[i] + (sys.diag[i] + damping) * step[i];
+                residual += if i == 0 {
+                    sys.corner * step[3]
+                } else {
+                    sys.off[i - 1] * step[i - 1]
+                };
+                residual += if i == 3 {
+                    sys.corner * step[0]
+                } else {
+                    sys.off[i] * step[i + 1]
+                };
+                assert!(residual.abs() < 1e-12);
+            }
+        }
+    }
 
     #[test]
     fn analytic_local_derivatives() {

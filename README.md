@@ -112,7 +112,7 @@ fn main() -> Result<(), clothoid::Error> {
 | **Curve primitives** | Clothoid, straight segment, circle arc, biarc; position, heading, curvature, tangent and normal |
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
 | **Hermite fitting** | $G^1$ single-clothoid fitting; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
-| **Splines** | Multi-point $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; local and variational P1–P3 $G^1$ biarc splines |
+| **Splines** | Multi-point $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; local and open/periodic variational P1–P3 $G^1$ biarc splines |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
 | **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular ISO offsets, with AABB acceleration |
@@ -234,6 +234,10 @@ let spline = BiarcSpline::interpolate_optimized(
 ).unwrap();
 ```
 
+For a closed curve, use `BiarcSpline::interpolate_periodic(&points, objective)`
+with the same three objectives. The endpoint tangent is shared, including
+the correct angular winding.
+
 See [biarc geometry and optimization](docs/geometry.md#biarcs-and-biarc-splines).
 The optimizer is an adaptation of the paper, rather than a direct
 port of a C++ optimizer in the pinned library.
@@ -253,7 +257,7 @@ optional; everyday Rust tests run offline without C++.
 | P1/P2 upstream spline comparisons | 12 |
 | P4–P9 variational spline comparisons | 36 |
 | Geometry, biarcs and intersection comparisons | 165 |
-| Optimized biarc fixed-heading geometry comparisons | 12 |
+| Optimized biarc fixed-heading geometry comparisons | 30 |
 | Regular offset projection and intersection comparisons | 48 |
 
 See [numerical methods](docs/numerics.md) and the

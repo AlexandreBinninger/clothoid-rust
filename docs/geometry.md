@@ -384,9 +384,31 @@ Analytic gradients and a tridiagonal Hessian yield linear-time
 Newton systems and linear storage in the number of waypoints. A
 damped, bound-constrained line search seeks a local minimum without
 the paper's external nonlinear-programming dependency. Exactly
-reversing adjacent chords are rejected, and periodic tangent
-constraints are not yet implemented. Curvature is piecewise constant
+reversing adjacent chords are rejected. Curvature is piecewise constant
 and generally discontinuous at arc joins, unlike a $G^2$ clothoid spline.
+
+### Periodic interpolation
+
+For closed waypoint data, `BiarcSpline::interpolate_periodic`
+minimizes the same three targets with one shared tangent at the seam.
+Pass at least three points; appending the first point again is optional.
+
+![Closed biarc spline and the cyclic Hessian structure](assets/biarc-periodic.svg)
+
+If the polygon's unwrapped chord angles make $m$ complete turns,
+the closing tangent is constrained by
+
+$$
+\theta_N = \theta_0 + 2\pi m.
+$$
+
+The final waypoint parameter equals the total length; its position and
+tangent agree with the first waypoint. This enforces $G^1$ continuity,
+not curvature continuity. The last interval contributes to both the
+first and last rows of the Hessian, producing a cyclic tridiagonal
+matrix instead of the open tridiagonal matrix. A scalar Schur
+complement and two ordinary tridiagonal solves preserve $O(N)$
+time and storage per Newton step.
 
 The pinned C++ `BiarcList` implements the local initial guess, not
 the paper's variational solver. The Rust optimization is an independent
