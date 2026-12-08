@@ -255,7 +255,7 @@ fn norm([x, y]: [f64; 2]) -> f64 {
     x.hypot(y)
 }
 
-fn solve_2x2(j: [[f64; 2]; 2], f: [f64; 2]) -> Option<[f64; 2]> {
+pub(crate) fn solve_2x2(j: [[f64; 2]; 2], f: [f64; 2]) -> Option<[f64; 2]> {
     let scale = j.iter().flatten().fold(0.0_f64, |m, x| m.max(x.abs()));
     if !scale.is_finite() || scale == 0. {
         return None;

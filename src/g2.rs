@@ -1,9 +1,8 @@
 //! Three-segment G² Hermite interpolation.
 //!
-//! The solver uses a chord-normalized piecewise-linear curvature profile.
-//! Two interior curvatures and total length are initially unknown. The
-//! heading constraint eliminates one curvature variable, leaving a 2D
-//! nonlinear position equation with an analytic Fresnel-moment Jacobian.
+//! The default solver follows upstream G2solve3arc (see g2_upstream.rs).
+//! The original Rust fixed-ratio solver remains a bounded fallback for
+//! configurations where the upstream initialization does not converge.
 
 use crate::{
     Clothoid, CurveSample, Error,
@@ -25,12 +24,34 @@ pub struct G2Curve {
 impl G2Curve {
     /// Fit a G² Hermite path to two endpoint samples.
     ///
-    /// Uses a bounded multistart solve with symmetric outer segment lengths
-    /// and several length ratios. Headings match modulo 2π; ordinary
-    /// configurations use the chord-relative heading branch. There is no
-    /// guarantee of convergence or global length optimality.
+    /// Uses the upstream outer-length selection and midpoint solver, with
+    /// the original fixed-ratio Rust solver as a fallback. Headings match
+    /// modulo 2π. Convergence and global length optimality are not guaranteed.
     pub fn fit(start: CurveSample, end: CurveSample) -> Result<Self, Error> {
         fit_g2(start, end)
+    }
+
+    /// Fit with prescribed physical lengths for the first and last arcs.
+    /// The middle arc length and the two join curvatures are solved.
+    pub fn fit_fixed_lengths(
+        start: CurveSample,
+        end: CurveSample,
+        first_length: f64,
+        last_length: f64,
+    ) -> Result<Self, Error> {
+        crate::g2_upstream::fit_g2_fixed_lengths(start, end, first_length, last_length)
+    }
+
+    /// Fit using the upstream outer-length heuristic with its two
+    /// approximate angular controls (radians). Nonpositive values select
+    /// defaults. These are not hard bounds on the fitted path.
+    pub fn fit_with_angle_limits(
+        start: CurveSample,
+        end: CurveSample,
+        max_turn: f64,
+        max_divergence: f64,
+    ) -> Result<Self, Error> {
+        crate::g2_upstream::fit_g2_with_angle_limits(start, end, max_turn, max_divergence)
     }
 
     /// The three clothoid segments, in traversal order.
@@ -109,6 +130,16 @@ impl G2Curve {
 ///
 /// Alias for [G2Curve::fit].
 pub fn fit_g2(start: CurveSample, end: CurveSample) -> Result<G2Curve, Error> {
+    match crate::g2_upstream::fit_g2_with_angle_limits(start, end, 0., 0.) {
+        Ok(path) => Ok(path),
+        // Retain the previous solver for difficult endpoint data, not
+        // for invalid inputs. Fixed-length calls never use this fallback.
+        Err(Error::NoConvergence | Error::NumericalRange) => fit_g2_fallback(start, end),
+        Err(e) => Err(e),
+    }
+}
+
+fn fit_g2_fallback(start: CurveSample, end: CurveSample) -> Result<G2Curve, Error> {
     if !start.curvature.is_finite() || !end.curvature.is_finite() {
         return Err(Error::NonFiniteInput);
     }
@@ -335,36 +366,55 @@ impl Problem {
             p[2] / dimensional_length,
             end.curvature,
         ];
-        let mut segments = [Clothoid::segment(start.pose, 0.0)?; 3];
-        let mut ends = [0.0; 3];
-        let mut current = start;
-        let mut s = 0.0;
-        for (i, f) in self.fractions().into_iter().enumerate() {
-            let segment_length = dimensional_length * f;
-            if segment_length <= 0.0 || !segment_length.is_finite() {
-                return Err(Error::NumericalRange);
-            }
-            let rate = (targets[i] - current.curvature) / segment_length;
-            let segment = Clothoid::new(current.pose, current.curvature, rate, segment_length)?;
-            current = segment.end()?;
-            s += segment_length;
-            if !s.is_finite() {
-                return Err(Error::NumericalRange);
-            }
-            segments[i] = segment;
-            ends[i] = s;
-        }
-        let error = ((current.pose.position.x - end.pose.position.x) / chord)
-            .hypot((current.pose.position.y - end.pose.position.y) / chord);
-        let curvature_error = (current.curvature - end.curvature).abs() * chord;
-        if error > 1e-10
-            || relative_angle(current.pose.heading, end.pose.heading).abs() > 1e-10
-            || curvature_error > 1e-10 * (1.0 + self.k3.abs())
-        {
+        let lengths = self.fractions().map(|f| dimensional_length * f);
+        build_profile(start, end, chord, lengths, [targets[0], targets[1]])
+    }
+}
+
+/// Construct a validated three-arc path sequentially, sharing the exact
+/// stored position, heading and curvature at each join.
+pub(crate) fn build_profile(
+    start: CurveSample,
+    end: CurveSample,
+    chord: f64,
+    lengths: [f64; 3],
+    joins: [f64; 2],
+) -> Result<G2Curve, Error> {
+    let targets = [joins[0], joins[1], end.curvature];
+    let mut segments = [Clothoid::segment(start.pose, 0.0)?; 3];
+    let mut ends = [0.0; 3];
+    let mut current = start;
+    let mut s = 0.0;
+    for (i, segment_length) in lengths.into_iter().enumerate() {
+        if segment_length <= 0.0 || !segment_length.is_finite() {
             return Err(Error::NumericalRange);
         }
-        Ok(G2Curve { segments, ends })
+        let rate = (targets[i] - current.curvature) / segment_length;
+        if !rate.is_finite() {
+            return Err(Error::NumericalRange);
+        }
+        let segment = Clothoid::new(current.pose, current.curvature, rate, segment_length)?;
+        current = segment.end()?;
+        let next = s + segment_length;
+        if !next.is_finite() || next <= s {
+            return Err(Error::NumericalRange);
+        }
+        s = next;
+        segments[i] = segment;
+        ends[i] = s;
     }
+    let error = ((current.pose.position.x - end.pose.position.x) / chord)
+        .hypot((current.pose.position.y - end.pose.position.y) / chord);
+    let curvature_error = (current.curvature - end.curvature).abs() * chord;
+    if !error.is_finite()
+        || error > 1e-10
+        || relative_angle(current.pose.heading, end.pose.heading).abs() > 1e-10
+        || !curvature_error.is_finite()
+        || curvature_error > 1e-10 * (1.0 + (end.curvature * chord).abs())
+    {
+        return Err(Error::NumericalRange);
+    }
+    Ok(G2Curve { segments, ends })
 }
 
 #[cfg(test)]

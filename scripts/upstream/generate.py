@@ -36,8 +36,8 @@ def cases():
                  (math.pi-1e-5, -math.pi+1e-5),
                  (0.1, -0.7), (2.4, -1.5)]:
         yield "G", [2, -3, a+0.4, 2+3*math.cos(0.4), -3+3*math.sin(0.4), b+0.4]
-    # G2 solutions need not have the same interior join points or length.
-    # Compare successful solves and endpoint constraints, not exact shape.
+    # The Rust three-arc solver follows upstream's outer-length and
+    # midpoint parameterization; compare lengths and join curvatures.
     for start, end in [
         ((0, 0, 0, 0), (1, 0, 0, 0)),
         ((0, 0, 0, 0), (2, 1, math.pi/4, 0)),
@@ -49,6 +49,11 @@ def cases():
     ]:
         for kind in ("H", "T", "L"):
             yield kind, list(start + end)
+        for max_turn, max_divergence in [(0.8,0.1),(2.,0.3),(9.,2.)]:
+            yield "D", list(start + end) + [max_turn,max_divergence]
+        chord = math.hypot(end[0]-start[0],end[1]-start[1])
+        for s0,s1 in [(0.25,0.2),(0.125,1/3),(0.8,0.6)]:
+            yield "R", list(start + end) + [chord*s0,chord*s1]
     for i in range(-2, 3):
         for j in range(-2, 3):
             for k in (-0.5, 0, 0.5):
@@ -80,6 +85,19 @@ def cases():
     ]:
         start = (-1., 2., -0.2, k0)
         yield "L", list(start + path_end(start,lengths,(k0,0.,0.,k1)))
+    # Known feasible asymmetric fixed lengths, independently integrated.
+    for lengths, curvatures in [
+        ((0.8,1.5,1.2),(0.3,-0.5,0.2,0.6)),
+        ((1.4,0.7,0.6),(-0.4,0.5,-0.4,0.2)),
+        ((0.3,2.1,0.7),(0.,0.6,0.3,0.)),
+        ((1.3,0.2,1.5),(0.8,0.3,-0.2,-0.5)),
+        ((0.25,1.8,0.5),(-0.6,-0.4,0.5,0.1)),
+        ((0.9,1.1,1.6),(0.2,0.4,0.7,0.8)),
+        ((1.1,0.25,0.8),(-0.25,-0.3,-0.4,-0.5)),
+        ((1.5,1.5,0.6),(0.4,0.,0.,-0.3)),
+    ]:
+        start=(1.,-2.,0.25,curvatures[0])
+        yield "R", list(start + path_end(start,lengths,curvatures)) + [lengths[0],lengths[-1]]
 
 
 def main(runner):
@@ -102,8 +120,14 @@ def main(runner):
               ["length", "kappa", "dkappa", "end_x", "end_y", "end_theta"]),
         "H": ("upstream_g2.csv", ["x0", "y0", "theta0", "k0", "x1", "y1", "theta1", "k1"],
               ["length", "end_x", "end_y", "end_theta", "end_kappa",
-               "join_pos_error", "join_heading_error", "join_curvature_error"]),
+               "join_pos_error", "join_heading_error", "join_curvature_error",
+               "length0", "lengthM", "length1", "join_k0", "join_k1"]),
     }
+    for kind,name,extras in [
+        ("D","upstream_g2_angle_limits.csv",["max_turn","max_divergence"]),
+        ("R","upstream_g2_fixed_lengths.csv",["first_length","last_length"]),
+    ]:
+        schemas[kind]=(name,schemas["H"][1]+extras,schemas["H"][2])
     for kind, name in [("T", "upstream_g2_two_arc.csv"), ("L", "upstream_g2_clc.csv")]:
         schemas[kind] = (name, ["x0", "y0", "theta0", "k0", "x1", "y1", "theta1", "k1"],
                          ["length0", "lengthM", "length1", "join_k0", "join_k1",

@@ -111,7 +111,7 @@ fn main() -> Result<(), clothoid::Error> {
 | --- | --- |
 | **Curve primitives** | Clothoid, straight segment, circle arc, biarc; position, heading, curvature, tangent and normal |
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
-| **Hermite fitting** | $G^1$ single-clothoid fitting; $G^2$ two-arc, three-arc and clothoid–line–clothoid fitting |
+| **Hermite fitting** | $G^1$ single-clothoid fitting; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
 | **Splines** | Multi-point $G^2$ natural, clamped and closed periodic splines; prescribed waypoint states; initial $G^1$ biarc splines |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
@@ -141,8 +141,11 @@ let curve = Clothoid::fit_g1(
 
 Use `fit_g2` for three clothoids, `fit_g2_two_arc` for two clothoids,
 or `fit_g2_clc` for a clothoid, straight line and clothoid. All
-match position, tangent and curvature at both endpoints. The
-two-arc and CLC families have more restrictive existence conditions;
+match position, tangent and curvature at both endpoints.
+Use `fit_g2_fixed_lengths` to prescribe the first and last arc
+lengths, or `fit_g2_with_angle_limits` for upstream's automatic
+outer-length heuristic with configurable angle controls.
+The two-arc and CLC families have more restrictive existence conditions;
 see the [illustrated interpolation guide](docs/interpolation.md).
 
 ### Curvature-continuous splines
@@ -207,6 +210,7 @@ optional; everyday Rust tests run offline without C++.
 | --- | ---: |
 | 100-decimal-digit Fresnel references | 418 |
 | G¹ / G² three-arc upstream fits | 293 / 82 |
+| G² fixed-length / angle-control fit attempts | 29 / 21 |
 | G² two-arc / CLC upstream fit attempts | 90 / 90 |
 | P1/P2 upstream spline comparisons | 12 |
 | Geometry, biarcs and intersection comparisons | 165 |

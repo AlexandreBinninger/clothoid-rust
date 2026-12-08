@@ -78,16 +78,31 @@ the authority when the implementations disagree.
 - An additional Rust-only $65\times65$ angle grid (4,225 cases) covers the
   complete angle range, including the seam.
 
-### G² Hermite fitting
+### Three-arc G² Hermite fitting
 
-- All 82 reference inputs fit successfully in both implementations.
-- The worst Rust normalized endpoint error is $4.90\times 10^{-13}$. All joins
-  share exactly the same stored position, heading and curvature.
-- Upstream's worst normalized join residual is $4.05\times 10^{-11}$ across
-  position, heading and curvature in these cases.
-- Shapes are not expected to be equal. The maximum observed Rust/C++
-  length ratio is approximately 1.465. Further optimization of G²
-  length and shape is a potential improvement.
+The new default solver follows upstream `G2solve3arc`; the
+comparison includes actual segment lengths and join curvatures, not
+just endpoint constraints. The strict upstream-style Rust solver
+matches all 82 ordinary upstream cases without the fixed-ratio
+fallback. The optional controls and fixed-length solver are also
+compared against the original.
+
+| Metric | Automatic | Fixed lengths | Angle controls |
+| --- | ---: | ---: | ---: |
+| Successful upstream and Rust fits | 82 / 82 | 23 / 29 | 21 / 21 |
+| Unsuccessful upstream and Rust fits | 0 | 6 | 0 |
+| Worst normalized total length difference | $4.13\times10^{-11}$ | $2.52\times10^{-11}$ | $4.13\times10^{-11}$ |
+| Worst normalized segment length difference | $4.13\times10^{-11}$ | $2.52\times10^{-11}$ | $4.13\times10^{-11}$ |
+| Worst normalized join curvature difference | $2.92\times10^{-10}$ | $1.48\times10^{-10}$ | $1.82\times10^{-10}$ |
+| Worst normalized Rust endpoint position error | $2.94\times10^{-13}$ | $1.26\times10^{-13}$ | $2.94\times10^{-13}$ |
+
+Lengths are normalized by the chord and curvature differences are
+multiplied by the chord. All Rust joins share exactly the stored
+position, heading and curvature. Upstream's worst normalized join
+residual on the 82 ordinary cases is $4.05\times10^{-11}$. All
+successful fixed-length fits retain the exact prescribed first
+and last lengths. The table describes the pinned reference corpus,
+not guaranteed convergence for arbitrary geometry.
 
 ### Two-arc and clothoid–line–clothoid fitting
 
@@ -191,21 +206,24 @@ These are indicative timings, not a controlled compiler-level comparison.
 
 | Operation | Pinned C++ | Rust |
 | --- | ---: | ---: |
-| Near-straight position | 1,944 ns | 35 ns |
-| Moderate position | 94 ns | 171 ns |
-| Oscillatory position, no stationary point | 86 ns | 143 ns |
-| Oscillatory position, stationary point | 108 ns | 217 ns |
-| G¹ fitting | 700 ns | 686 ns |
-| G² three-arc fitting | 3,034 ns | 3,082 ns |
-| G² two-arc fitting | 4,078 ns | 3,856 ns |
-| G² CLC fitting | 2,368 ns | 3,482 ns |
-| Ordinary clothoid projection | 3.15 µs | 16.33 µs |
-| Multi-turn projection | 1.86 µs | 2.75 µs |
-| Clothoid intersection (cold) | 116.47 µs | 504.40 µs |
+| Near-straight position | 1,826 ns | 51 ns |
+| Moderate position | 83 ns | 335 ns |
+| Oscillatory position, no stationary point | 110 ns | 189 ns |
+| Oscillatory position, stationary point | 86 ns | 288 ns |
+| G¹ fitting | 667 ns | 1,105 ns |
+| G² three-arc fitting | 4,052 ns | 5,081 ns |
+| G² fixed outer lengths | 3,637 ns | 4,289 ns |
+| G² two-arc fitting | 3,728 ns | 4,849 ns |
+| G² CLC fitting | 2,640 ns | 5,000 ns |
+| Ordinary clothoid projection | 3.40 µs | 22.72 µs |
+| Multi-turn projection | 1.48 µs | 5.29 µs |
+| Clothoid intersection (cold) | 112.68 µs | 813.40 µs |
 
 Rust additionally validates inputs and verifies the fitted endpoint
-before returning success. The three-arc solvers use different
-parameterizations and may produce different paths. The two-arc and
+before returning success. The three-arc solvers now use the same
+midpoint parameterization and outer-length heuristic. The fixed-length
+benchmark prescribes first and last lengths of 0.8 and 2.0, keeping
+the same endpoint data as three-arc fitting. The two-arc and
 CLC benchmarks use the same endpoint states as the illustrated
 example; the Rust alternatives also construct a validated composite.
 The moderate-phase evaluator is still

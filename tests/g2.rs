@@ -256,3 +256,115 @@ fn alternative_invalid_and_infeasible_data() {
         Err(Error::NoConvergence)
     );
 }
+
+#[test]
+fn g2_fixed_outer_lengths_reconstruct_known_path() {
+    use clothoid::{Clothoid, fit_g2_fixed_lengths};
+    let lengths = [0.8, 1.5, 1.2];
+    let first = Clothoid::new(
+        Pose::new(1., -2., 0.25),
+        0.3,
+        (-0.5 - 0.3) / lengths[0],
+        lengths[0],
+    )
+    .unwrap();
+    let join = first.end().unwrap();
+    let middle = Clothoid::new(
+        join.pose,
+        join.curvature,
+        (0.2 - join.curvature) / lengths[1],
+        lengths[1],
+    )
+    .unwrap();
+    let join = middle.end().unwrap();
+    let last = Clothoid::new(
+        join.pose,
+        join.curvature,
+        (0.6 - join.curvature) / lengths[2],
+        lengths[2],
+    )
+    .unwrap();
+    let start = first.sample(0.).unwrap();
+    let end = last.end().unwrap();
+    let path = fit_g2_fixed_lengths(start, end, lengths[0], lengths[2]).unwrap();
+    validate_alternative(&path.as_composite().unwrap(), start, end, 3);
+    assert_eq!(path.segments()[0].length(), lengths[0]);
+    assert_eq!(path.segments()[2].length(), lengths[2]);
+    close(path.segments()[1].length(), lengths[1], 1e-10);
+    for (actual, original) in path.segments().iter().zip([first, middle, last]) {
+        close(
+            actual.initial_curvature(),
+            original.initial_curvature(),
+            1e-10,
+        );
+        close(actual.curvature_rate(), original.curvature_rate(), 1e-10);
+    }
+
+    let angle = 0.7_f64;
+    for scale in [1e-6, 1e6] {
+        let transform = |s: CurveSample| {
+            let p = s.pose.position;
+            state(
+                scale * (p.x * angle.cos() - p.y * angle.sin()),
+                scale * (p.x * angle.sin() + p.y * angle.cos()),
+                s.pose.heading + angle + TAU,
+                s.curvature / scale,
+            )
+        };
+        let (start, end) = (transform(start), transform(end));
+        let fixed0 = lengths[0] * scale;
+        let fixed1 = lengths[2] * scale;
+        let curve = G2Curve::fit_fixed_lengths(start, end, fixed0, fixed1).unwrap();
+        validate_alternative(&curve.as_composite().unwrap(), start, end, 3);
+        assert_eq!(curve.segments()[0].length(), fixed0);
+        assert_eq!(curve.segments()[2].length(), fixed1);
+        close(curve.segments()[1].length() / scale, lengths[1], 1e-9);
+    }
+}
+
+#[test]
+fn g2_angle_heuristic_controls_and_validation() {
+    use clothoid::{fit_g2_fixed_lengths, fit_g2_with_angle_limits};
+    let start = state(0., 0., -0.4, 0.2);
+    let end = state(1., 0., 0.6, -0.2);
+    let default = fit_g2_with_angle_limits(start, end, 0., 0.).unwrap();
+    assert_eq!(fit_g2(start, end).unwrap(), default);
+    assert_eq!(
+        fit_g2_with_angle_limits(start, end, -1., -1.).unwrap(),
+        default
+    );
+    let tight = G2Curve::fit_with_angle_limits(start, end, 0.8, 0.1).unwrap();
+    validate_alternative(&tight.as_composite().unwrap(), start, end, 3);
+    assert!(
+        tight.segments()[0].length() < default.segments()[0].length()
+            || tight.segments()[2].length() < default.segments()[2].length()
+    );
+    assert_eq!(
+        fit_g2_with_angle_limits(start, end, 9., 2.).unwrap(),
+        fit_g2_with_angle_limits(start, end, TAU, std::f64::consts::FRAC_PI_4).unwrap()
+    );
+    assert_eq!(
+        fit_g2_with_angle_limits(start, end, f64::NAN, 0.),
+        Err(Error::NonFiniteInput)
+    );
+    assert_eq!(
+        fit_g2_fixed_lengths(start, end, -1., 0.2),
+        Err(Error::NegativeLength)
+    );
+    assert_eq!(
+        fit_g2_fixed_lengths(start, end, 0.2, 0.),
+        Err(Error::ZeroLengthSegment { index: 2 })
+    );
+    assert_eq!(
+        fit_g2_fixed_lengths(start, end, 0.2, f64::INFINITY),
+        Err(Error::NonFiniteInput)
+    );
+    assert_eq!(
+        fit_g2_fixed_lengths(start, start, 0.2, 0.2),
+        Err(Error::CoincidentEndpoints)
+    );
+    assert_eq!(
+        fit_g2_fixed_lengths(state(0., 0., 0., 0.), state(1., 0., 0., 0.), 0.8, 0.6),
+        Err(Error::NoConvergence)
+    );
+}

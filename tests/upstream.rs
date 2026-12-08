@@ -147,7 +147,9 @@ fn upstream_g1_comparison() {
 fn upstream_g2_comparison() {
     let mut count = 0;
     let mut max_error: f64 = 0.0;
-    let mut max_length_ratio: f64 = 0.0;
+    let mut max_length_error: f64 = 0.0;
+    let mut max_segment_error: f64 = 0.0;
+    let mut max_curvature_error: f64 = 0.0;
     let mut cpp_join_error: f64 = 0.0;
     for line in include_str!("data/upstream_g2.csv").lines().skip(1) {
         let v: Vec<_> = line.split(',').collect();
@@ -160,7 +162,9 @@ fn upstream_g2_comparison() {
             curvature: f(&v, 7),
         };
         assert_eq!(v[8], "ok");
-        let path = fit_g2(start, end).unwrap_or_else(|e| panic!("{start:?} -> {end:?}: {e:?}"));
+        let path = clothoid::fit_g2_with_angle_limits(start, end, 0., 0.)
+            .unwrap_or_else(|e| panic!("{start:?} -> {end:?}: {e:?}"));
+        assert_eq!(fit_g2(start, end).unwrap(), path);
         let sample = path.end().unwrap();
         let chord = (end.pose.position.x - start.pose.position.x)
             .hypot(end.pose.position.y - start.pose.position.y);
@@ -176,7 +180,11 @@ fn upstream_g2_comparison() {
             .hypot(sample.pose.position.y - end.pose.position.y)
             / chord;
         max_error = max_error.max(err);
-        max_length_ratio = max_length_ratio.max(path.length() / f(&v, 9));
+        let [length_error, segment_error, curvature_error] =
+            compare_three_arc_shape(&path, &v, 8, chord);
+        max_length_error = max_length_error.max(length_error);
+        max_segment_error = max_segment_error.max(segment_error);
+        max_curvature_error = max_curvature_error.max(curvature_error);
         assert!(err < 1e-10);
         assert!(heading_error(sample.pose.heading, end.pose.heading) < 1e-10);
         assert!((sample.curvature - end.curvature).abs() * chord < 1e-10);
@@ -190,8 +198,124 @@ fn upstream_g2_comparison() {
     }
     assert_eq!(count, 82);
     println!(
-        "G2: {count} successful fits, max normalized endpoint error {max_error:e}, maximum Rust/C++ length ratio {max_length_ratio:.4}; C++ max normalized join error {cpp_join_error:e}"
+        "G2: {count} upstream fits matched, max normalized endpoint error {max_error:e}, total length difference {max_length_error:e}, segment length difference {max_segment_error:e}, join curvature difference {max_curvature_error:e}; C++ max normalized join error {cpp_join_error:e}"
     );
+}
+
+// The status field is followed by upstream total length, final state,
+// join residuals, segment lengths, and the two join curvatures.
+fn compare_three_arc_shape(
+    path: &clothoid::G2Curve,
+    v: &[&str],
+    status: usize,
+    chord: f64,
+) -> [f64; 3] {
+    let length_error = (path.length() - f(v, status + 1)).abs() / chord;
+    let segment_error = path
+        .segments()
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.length() - f(v, status + 9 + i)).abs() / chord)
+        .fold(0.0_f64, f64::max);
+    let curvature_error = path.segments()[1..]
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.initial_curvature() - f(v, status + 12 + i)).abs() * chord)
+        .fold(0.0_f64, f64::max);
+    assert!(
+        length_error < 1e-8 && segment_error < 1e-8 && curvature_error < 1e-7,
+        "Three-arc shape mismatch {v:?}: {length_error:e} {segment_error:e} {curvature_error:e}"
+    );
+    [length_error, segment_error, curvature_error]
+}
+
+#[test]
+fn upstream_g2_fixed_lengths_and_angle_controls() {
+    use clothoid::{fit_g2_fixed_lengths, fit_g2_with_angle_limits};
+    for (name, data, fixed, expected_count) in [
+        (
+            "fixed lengths",
+            include_str!("data/upstream_g2_fixed_lengths.csv"),
+            true,
+            29,
+        ),
+        (
+            "angle controls",
+            include_str!("data/upstream_g2_angle_limits.csv"),
+            false,
+            21,
+        ),
+    ] {
+        let mut count = 0;
+        let mut matching = 0;
+        let mut upstream_failed = 0;
+        let mut additional = 0;
+        let mut worst = [0.0_f64; 3];
+        let mut max_endpoint = 0.0_f64;
+        for line in data.lines().skip(1) {
+            let v: Vec<_> = line.split(',').collect();
+            count += 1;
+            let start = CurveSample {
+                pose: Pose::new(f(&v, 0), f(&v, 1), f(&v, 2)),
+                curvature: f(&v, 3),
+            };
+            let end = CurveSample {
+                pose: Pose::new(f(&v, 4), f(&v, 5), f(&v, 6)),
+                curvature: f(&v, 7),
+            };
+            let chord = (end.pose.position.x - start.pose.position.x)
+                .hypot(end.pose.position.y - start.pose.position.y);
+            let (a, b) = (f(&v, 8), f(&v, 9));
+            let result = if fixed {
+                fit_g2_fixed_lengths(start, end, a, b)
+            } else {
+                fit_g2_with_angle_limits(start, end, a, b)
+            };
+            if v[10] != "ok" {
+                upstream_failed += 1;
+                if result.is_err() {
+                    continue;
+                }
+                additional += 1;
+                println!("{name}: additional valid Rust result {line}");
+            }
+            let path = result.unwrap_or_else(|e| panic!("{name}: {line}: {e:?}"));
+            assert_eq!(path.start(), start);
+            assert!(path.segments().iter().all(|c| c.length() > 0.));
+            if fixed {
+                assert_eq!(path.segments()[0].length(), a);
+                assert_eq!(path.segments()[2].length(), b);
+            }
+            let actual = path.end().unwrap();
+            let err = (actual.pose.position.x - end.pose.position.x)
+                .hypot(actual.pose.position.y - end.pose.position.y)
+                / chord;
+            max_endpoint = max_endpoint.max(err);
+            assert!(err < 1e-10);
+            assert!(heading_error(actual.pose.heading, end.pose.heading) < 1e-10);
+            assert!((actual.curvature - end.curvature).abs() * chord < 1e-10);
+            for pair in path.segments().windows(2) {
+                let join = pair[0].end().unwrap();
+                assert_eq!(join.pose, pair[1].start());
+                assert_eq!(join.curvature, pair[1].initial_curvature());
+            }
+            if v[10] == "ok" {
+                matching += 1;
+                for (max, error) in worst
+                    .iter_mut()
+                    .zip(compare_three_arc_shape(&path, &v, 10, chord))
+                {
+                    *max = max.max(error);
+                }
+            }
+        }
+        assert_eq!(count, expected_count);
+        assert_eq!(matching + upstream_failed, count);
+        println!(
+            "G2 {name}: {matching}/{count} upstream fits matched, {upstream_failed} upstream failures, {additional} additional Rust solutions; max normalized total length, segment length, join curvature differences {:e}, {:e}, {:e}; max endpoint {max_endpoint:e}",
+            worst[0], worst[1], worst[2]
+        );
+    }
 }
 
 #[test]

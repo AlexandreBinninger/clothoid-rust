@@ -63,6 +63,12 @@ static void benchmark() {
       throw std::runtime_error("G2 benchmark failed");
     sink = solver.total_length();
   }, 10000));
+  print("G2 fixed outer lengths", measure([] {
+    G2lib::G2solve3arc solver;
+    if (solver.build_fixed_length(0.8,0.,0.,0.,0.,2.,4.,2.,0.8,0.)<0)
+      throw std::runtime_error("G2 fixed-length benchmark failed");
+    sink = solver.total_length();
+  }, 10000));
   print("G2 two-arc fitting", measure([] {
     G2lib::G2solve2arc solver;
     if (solver.build(0.,0.,-0.4,1.3,3.308741647,1.962437855,1.445,1.1)<0)
@@ -127,11 +133,23 @@ int main(int argc, char** argv) {
         out << ',' << curve.length() << ',' << curve.kappa_begin()
             << ',' << curve.dkappa() << ',' << curve.x_end() << ','
             << curve.y_end() << ',' << curve.theta_end();
-      } else if (type == 'H') {
+      } else if (type == 'H' || type == 'D' || type == 'R') {
         double x0, y0, th0, k0, x1, y1, th1, k1;
         if (!(in >> x0 >> y0 >> th0 >> k0 >> x1 >> y1 >> th1 >> k1)) return 2;
         G2lib::G2solve3arc solver;
-        if (solver.build(x0, y0, th0, k0, x1, y1, th1, k1) < 0) {
+        int result;
+        if (type == 'R') {
+          double s0,s1;
+          if (!(in >> s0 >> s1)) return 2;
+          result = solver.build_fixed_length(s0,x0,y0,th0,k0,s1,x1,y1,th1,k1);
+        } else if (type == 'D') {
+          double max_turn,max_divergence;
+          if (!(in >> max_turn >> max_divergence)) return 2;
+          result = solver.build(x0,y0,th0,k0,x1,y1,th1,k1,max_turn,max_divergence);
+        } else {
+          result = solver.build(x0,y0,th0,k0,x1,y1,th1,k1);
+        }
+        if (result < 0) {
           std::cout << "RESULT," << id << ",error\n";
           continue;
         }
@@ -153,7 +171,9 @@ int main(int argc, char** argv) {
             << ',' << c.theta_end() << ',' << c.kappa_end()
             << ',' << std::max(pos_error(a, b), pos_error(b, c))
             << ',' << std::max(heading_error(a, b), heading_error(b, c))
-            << ',' << std::max(curvature_error(a, b), curvature_error(b, c));
+            << ',' << std::max(curvature_error(a, b), curvature_error(b, c))
+            << ',' << a.length() << ',' << b.length() << ',' << c.length()
+            << ',' << a.kappa_end() << ',' << c.kappa_begin();
       } else if (type == 'T' || type == 'L') {
         double x0,y0,th0,k0,x1,y1,th1,k1;
         if (!(in >> x0 >> y0 >> th0 >> k0 >> x1 >> y1 >> th1 >> k1)) return 2;

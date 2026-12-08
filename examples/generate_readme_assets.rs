@@ -2,8 +2,8 @@
 //! Run from the repository root: cargo run --example generate_readme_assets
 
 use clothoid::{
-    ArcLengthCurve, BoundingBox, Clothoid, ClothoidSpline, CurveSample, Point, Pose, fit_g2,
-    fit_g2_clc, fit_g2_two_arc,
+    ArcLengthCurve, BoundingBox, Clothoid, ClothoidSpline, CompositeCurve, CurveSample, Point,
+    Pose, fit_g2, fit_g2_clc, fit_g2_fixed_lengths, fit_g2_two_arc,
 };
 use std::{f64::consts::PI, fmt::Write, fs};
 
@@ -700,25 +700,76 @@ fn g2_alternatives() -> String {
     let end = last.end().unwrap();
     let two = fit_g2_two_arc(start, end).unwrap();
     let clc = fit_g2_clc(start, end).unwrap();
-    let mut range = sample(&two, 220);
-    range.extend(sample(&clc, 220));
-    let mut out = figure(
-        900,
-        412,
+    g2_profile_pair(
         "Two-arc and clothoid-line-clothoid G2 fitting",
         "Identical endpoint positions, tangents and curvatures. The two-arc curve has one curvature knot; clothoid-line-clothoid has a straight middle segment with exactly zero curvature.",
+        start,
+        end,
+        [
+            ("Two clothoids", "One curvature-continuous join", &two),
+            (
+                "Clothoid–line–clothoid",
+                "Zero curvature along the middle",
+                &clc,
+            ),
+        ],
+    )
+}
+
+fn g2_fixed_lengths() -> String {
+    let start = CurveSample {
+        pose: Pose::default(),
+        curvature: 0.,
+    };
+    let end = CurveSample {
+        pose: Pose::new(4., 2., 0.8),
+        curvature: 0.,
+    };
+    let automatic = fit_g2(start, end).unwrap().as_composite().unwrap();
+    let fixed = fit_g2_fixed_lengths(start, end, 0.8, 2.0)
+        .unwrap()
+        .as_composite()
+        .unwrap();
+    let automatic_label = format!(
+        "Outer lengths: {:.2} / {:.2}",
+        automatic.segments()[0].length(),
+        automatic.segments()[2].length()
     );
-    let ymin = two.segments()[0].end().unwrap().curvature.min(0.) - 0.06;
-    let ymax = start.curvature.max(end.curvature) + 0.06;
-    for (x, title, subtitle, curve) in [
-        (22., "Two clothoids", "One curvature-continuous join", &two),
-        (
-            462.,
-            "Clothoid–line–clothoid",
-            "Zero curvature along the middle",
-            &clc,
-        ),
-    ] {
+    g2_profile_pair(
+        "Automatic and fixed outer-length G2 fitting",
+        "Both paths share their endpoint states. The automatic solver chooses outer lengths, and the fixed solver uses prescribed lengths of 0.8 and 2.0, changing the middle length and join curvatures.",
+        start,
+        end,
+        [
+            ("Automatic outer lengths", &automatic_label, &automatic),
+            ("Fixed outer lengths", "Prescribed: 0.80 / 2.00", &fixed),
+        ],
+    )
+}
+
+fn g2_profile_pair(
+    title: &str,
+    description: &str,
+    start: CurveSample,
+    end: CurveSample,
+    panels: [(&str, &str, &CompositeCurve); 2],
+) -> String {
+    let mut range = sample(panels[0].2, 220);
+    range.extend(sample(panels[1].2, 220));
+    let mut out = figure(900, 412, title, description);
+    let (mut ymin, mut ymax) = (0.0_f64, 0.0_f64);
+    for (_, _, curve) in panels {
+        for arc in curve.segments() {
+            for k in [arc.initial_curvature(), arc.end().unwrap().curvature] {
+                ymin = ymin.min(k);
+                ymax = ymax.max(k);
+            }
+        }
+    }
+    ymin -= 0.06;
+    ymax += 0.06;
+    for (i, (title, subtitle, curve)) in panels.into_iter().enumerate() {
+        let x = 22. + 440. * i as f64;
         write!(out,r#"<rect x="{x}" y="18" width="416" height="376" rx="12" fill="rgb(25,53,61)" stroke="{GRID}"/>"#).unwrap();
         text(
             &mut out,
@@ -1328,6 +1379,7 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/fresnel-regimes.svg", fresnel_regimes())?;
     fs::write("docs/assets/hermite-fitting.svg", hermite_fitting())?;
     fs::write("docs/assets/g2-alternatives.svg", g2_alternatives())?;
+    fs::write("docs/assets/g2-fixed-lengths.svg", g2_fixed_lengths())?;
     fs::write("docs/assets/spline-curvature.svg", spline_curvature())?;
     fs::write("docs/assets/geometry-detail.svg", geometry_detail())?;
     fs::write("docs/assets/aabb-hierarchy.svg", aabb_hierarchy())?;

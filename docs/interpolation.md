@@ -71,54 +71,66 @@ success.
 
 ## Three-clothoid G² fitting — make curvature continuous
 
-`G2Curve::fit(start, end)` (also `fit_g2`) is a Rust-native initial
-three-arc solver using the same chord normalization. It is not a
-line-by-line port of upstream G2solve3arc.
+`G2Curve::fit(start, end)` (also `fit_g2`) now follows the
+`G2solve3arc` parameterization and initialization from the original
+[ClothoidG2.cc](https://github.com/ebertolazzi/Clothoids/blob/dafdc29acee5c4f25e777c6cffe56ecb39b0ec11/src/ClothoidG2.cc)
+by Enrico Bertolazzi and Marco Frego.
 
-Let $L$ be the normalized total length (physical length $DL$), and
-choose the three arc-length fractions
+![Automatic and fixed outer-length three-clothoid solutions through identical endpoint states, comparing their curvature profiles](assets/g2-fixed-lengths.svg)
 
-$$
-(r_0,r_1,r_2)=(f,1-2f,f),\qquad 0<f<\frac12.
-$$
+*The outer lengths are selectable; the middle clothoid solves
+the remaining position and curvature-continuity constraints.*
 
-At the four knots define integrated curvatures
-$p_i=\kappa_i DL$, $i=0,1,2,3$. The specified endpoint curvatures
-determine $p_0$ and $p_3$ once $L$ is known. The trapezoidal integral
-of piecewise-linear curvature gives the total heading change:
+### The midpoint parameterization
 
-$$
-2\delta=f(p_0+p_3)+(1-f)(p_1+p_2).
-$$
+Scale by half the physical chord $\lambda=D/2$. In the normalized
+frame, the endpoints are $(-1,0)$ and $(1,0)$ and the prescribed
+curvatures are $K_0=\lambda\kappa_0$ and $K_1=\lambda\kappa_1$.
 
-Eliminate the sum of the interior curvatures:
-
-$$
-P=\frac{\delta-\frac{f}{2}(p_0+p_3)}{1-f},\qquad
-p_1=P+w,\qquad p_2=P-w.
-$$
-
-The two remaining unknowns are $\log L$ and the curvature contrast $w$.
-For arc $i$, its displacement in complex chord coordinates is
+Let $s_0,s_1$ be the normalized lengths of the first and last
+clothoids, $h$ half the middle clothoid's length, and $\psi$
+the heading at its midpoint. The unknown join curvatures $U,V$
+are eliminated by integrating the piecewise-linear curvature
+from each endpoint to the midpoint:
 
 $$
-\Delta z_i=Lr_i M_0(a_i,b_i,c_i),
-\qquad
+\begin{pmatrix}
+2s_0+3h&h\\ h&3h+2s_1
+\end{pmatrix}
+\begin{pmatrix}U\\ V\end{pmatrix}
+=
+\begin{pmatrix}
+4(\psi-\phi_0)-2s_0K_0\\
+4(\phi_1-\psi)-2s_1K_1
+\end{pmatrix}.
+$$
+
+This system is algebraically equivalent to upstream's expanded
+coefficients. Its determinant is strictly positive for positive
+lengths. Define the Fresnel phase coefficients
+
+$$
 \begin{aligned}
-a_i &= r_i(p_{i+1}-p_i),\\
-b_i &= r_i p_i,\\
-c_i &= \theta_i.
+a_0&=s_0(U-K_0), & a_1&=s_1(K_1-V),\\
+a_m&=\frac{h}{2}(V-U), & b_m&=\frac{h}{2}(U+V).
 \end{aligned}
 $$
 
-We solve the two real position equations obtained from
+Integrating the last arc backwards from its endpoint and the
+middle arc in its two halves gives the two real position equations,
+expressed as a complex equation:
 
 $$
-\sum_{i=0}^{2}\Delta z_i=1+0\,\mathrm{i}.
+\begin{aligned}
+0={}&s_0 M_0(a_0,s_0K_0,\phi_0)
++s_1 M_0(a_1,-s_1K_1,\phi_1)\\
+&+h\bigl[M_0(a_m,b_m,\psi)+M_0(a_m,-b_m,\psi)\bigr]-2.
+\end{aligned}
 $$
 
-The analytic $2\times2$ Jacobian follows from the Fresnel moment
-identities:
+Newton iteration solves for $(h,\psi)$, using the analytic
+Jacobian. Differentiate the join-curvature linear system and use
+the Fresnel moment identities
 
 $$
 \frac{\partial M_0}{\partial a}=\frac{\mathrm{i}}2 M_2,\qquad
@@ -126,45 +138,97 @@ $$
 \frac{\partial M_0}{\partial c}=\mathrm{i}M_0.
 $$
 
-A damped Newton solver uses a scaled gradient fallback. The first
-initialization uses a $G^1$ length estimate and small-angle contrast
-estimate; bounded multistart tries other lengths, contrasts and
-fractions if needed. The usual fraction is $f=1/3$; fallbacks use
-$1/4$, $0.4$, $0.15$ and $0.45$. Bounds $L\le64$ and
-$\lvert w\rvert\le128$ limit normalized search effort.
+The physical lengths are then $\lambda s_0$, $2\lambda h$,
+and $\lambda s_1$. The arcs are constructed sequentially so
+position, heading and curvature share the exact stored values
+at each join. The dimensional endpoint state is validated.
 
-The three arcs are constructed sequentially so position, heading
-and curvature are shared exactly at the joins in stored binary64
-values. The final dimensional constraints are checked. Curvature
-rate may jump at a join, but curvature itself is continuous.
+### Selecting the outer lengths
 
-### API and limitations
+The original automatic solver starts from a normalized $G^1$
+clothoid guess $G$ of length $L_G$. For each end, begin with
+$s_i=L_G/3$ and limit it in two stages:
+
+$$
+\begin{aligned}
+s_i&\leftarrow\min\!\left(s_i,\frac{2d_{\max}}{\lvert K_i-K_{Gi}\rvert}\right),\\
+s_i&\leftarrow\min\!\left(s_i,\frac{2D_{\max}}{\lvert K_i+K_{Gi}\rvert+s_i\lvert K'_G\rvert}\right).
+\end{aligned}
+$$
+
+A zero denominator imposes no additional restriction. Here
+$K_{Gi}$ and $K'_G$ are the guess's endpoint curvature and
+curvature rate in the normalized frame. The outer lengths are
+then multiplied by upstream's heading-dependent factor
+
+$$
+\cos^3\!\left(\frac{\pi}{2}
+\left(\frac{\lvert\phi_1-\phi_0\rvert}{2\pi}\right)^4\right).
+$$
+
+The initial midpoint unknowns are
+$h=(L_G-s_0-s_1)/2$ and $\psi=\theta_G(s_0+h)$.
+
+The optional `fit_g2_with_angle_limits` (or
+`G2Curve::fit_with_angle_limits`) exposes the upstream approximate
+angular controls $D_{\max}$ and $d_{\max}$, in radians.
+Nonpositive values select defaults of $\pi$ and $\pi/8$;
+positive values are clamped to $2\pi$ and $\pi/4$, respectively.
+These control the initial outer-length selection, **not** hard
+constraints on the final path's heading.
+
+### Prescribed physical outer lengths
+
+`fit_g2_fixed_lengths` (or `G2Curve::fit_fixed_lengths`)
+accepts the first and last physical arc lengths. The same
+midpoint equations solve the middle length and join curvatures.
+Unlike the automatic heuristic, the outer lengths are not changed;
+the returned first and last lengths exactly equal the supplied
+floating-point values.
 
 ```rust
-use clothoid::{CurveSample, Pose, fit_g2};
+use clothoid::{CurveSample, Pose, fit_g2, fit_g2_fixed_lengths,
+               fit_g2_with_angle_limits};
 
-let path = fit_g2(
-    CurveSample { pose: Pose::new(0.0, 0.0, 0.0), curvature: 0.0 },
-    CurveSample { pose: Pose::new(4.0, 2.0, 0.8), curvature: 0.0 },
-).unwrap();
+let start = CurveSample { pose: Pose::default(), curvature: 0.0 };
+let end = CurveSample { pose: Pose::new(4.0, 2.0, 0.8), curvature: 0.0 };
 
-let mid = path.sample(path.length() / 2.0).unwrap();
-println!("{mid:?}");
+let automatic = fit_g2(start, end).unwrap();
+let fixed = fit_g2_fixed_lengths(start, end, 0.8, 2.0).unwrap();
+let controlled = fit_g2_with_angle_limits(start, end, 1.0, 0.2).unwrap();
+
+assert_eq!(fixed.segments()[0].length(), 0.8);
+assert_eq!(fixed.segments()[2].length(), 2.0);
 ```
 
-The fixed-ratio family is intentionally restricted. Not all geometries
-are guaranteed to converge, and the result is not necessarily the
-shortest G² path. The upstream C++ solver uses a different parameterization
-and can produce different interior joins and lengths. Constrained winding,
-broader stress tests, the upstream three-arc parameterization, and
-additional optimization targets remain future work.
+All three functions return the same `G2Curve` type and support
+global arc-length sampling and conversion to a composite.
+
+### Robustness and limitations
+
+The upstream-style solver uses undamped Newton iteration with
+at most 100 iterations, but checks a stricter position residual
+and rejects nonpositive final segment lengths. Headings use
+our existing chord-relative $G^1$ branch convention.
+
+If the automatic upstream solve fails, `fit_g2` retains the
+previous Rust fixed-ratio fallback: it chooses fractions
+$(f,1-2f,f)$ and solves for total length and the contrast between
+the two interior curvatures. This uses bounded damped
+Newton/multistart with several ratios, retaining the previous API's
+behavior on difficult cases. The explicit angle-control and
+fixed-length functions **do not** use that fallback; they either
+return the requested construction or an error.
+
+None of the solvers claims global convergence or shortest-path
+optimality. Constrained winding and additional optimization
+targets remain future work.
 
 For endpoint data admitting simpler connections, the two-arc and
 clothoid–line–clothoid solvers below are also available.
 For multi-point interpolation, see [splines.md](splines.md).
-
-See [upstream-comparison.md](upstream-comparison.md) for empirical
-comparison results.
+See [upstream-comparison.md](upstream-comparison.md) for measured
+agreement of lengths, join curvatures and endpoint states.
 
 ## Two-clothoid and clothoid–line–clothoid fitting
 
