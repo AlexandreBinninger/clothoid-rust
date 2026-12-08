@@ -1,7 +1,8 @@
 //! Shared arc-length indexing and continuity validation for clothoid lists,
 //! the Rust counterpart of the upstream Clothoids list abstraction.
 
-use crate::{Clothoid, CurveSample, Error, G2Curve, fit::relative_angle};
+use crate::{AabbTree, Clothoid, CurveSample, Error, G2Curve, fit::relative_angle};
+use std::sync::{Arc, OnceLock};
 
 /// Required geometric continuity between consecutive segments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -18,12 +19,24 @@ pub enum Continuity {
 ///
 /// Segment selection by global arc length is O(log n). At an exact
 /// interior join, sampling returns the end of the preceding segment.
-/// Heading continuity is checked modulo 2π.
-#[derive(Debug, Clone, PartialEq)]
+/// Heading continuity is checked modulo 2π. Geometric queries share a
+/// lazily built segment AABB hierarchy.
+#[derive(Debug, Clone)]
 pub struct CompositeCurve {
     segments: Vec<Clothoid>,
     ends: Vec<f64>,
     continuity: Continuity,
+    // Lazy, immutable cache shared by clones. Geometry equality does not
+    // depend on whether the spatial index has been built.
+    spatial: Arc<OnceLock<Result<AabbTree, Error>>>,
+}
+
+impl PartialEq for CompositeCurve {
+    fn eq(&self, other: &Self) -> bool {
+        self.segments == other.segments
+            && self.ends == other.ends
+            && self.continuity == other.continuity
+    }
 }
 
 const JOIN_TOLERANCE: f64 = 1e-10;
@@ -65,7 +78,40 @@ impl CompositeCurve {
             segments,
             ends,
             continuity,
+            spatial: Arc::new(OnceLock::new()),
         })
+    }
+
+    /// Lazily build the segment AABB hierarchy on first use and reuse it
+    /// for subsequent queries. Clones share this immutable cache; new
+    /// transformed or trimmed curves acquire a fresh index.
+    pub fn spatial_index(&self) -> Result<&AabbTree, Error> {
+        self.spatial
+            .get_or_init(|| {
+                let boxes = self
+                    .segments
+                    .iter()
+                    .map(Clothoid::bounding_box)
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(AabbTree::from_boxes(&boxes))
+            })
+            .as_ref()
+            .map_err(|error| *error)
+    }
+
+    /// Convert a validated segment-local arc length into a global one.
+    /// Use the stored cumulative endpoint at joins to avoid rounding drift.
+    pub(crate) fn global_parameter(&self, index: usize, local: f64) -> f64 {
+        if local == self.segments[index].length() {
+            self.ends[index]
+        } else {
+            let begin = if index == 0 {
+                0.0
+            } else {
+                self.ends[index - 1]
+            };
+            begin + local
+        }
     }
 
     /// Construct a list from the three-clothoid G² Hermite solver.

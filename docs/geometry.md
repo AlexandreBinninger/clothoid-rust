@@ -138,9 +138,11 @@ or extremely oscillatory queries can reach `QueryLimit`. This is
 not an exact topological predicate or a guarantee of complete
 intersection resolution for arbitrarily ill-conditioned input.
 
-Composite queries use cached segment bounding boxes for pairwise
-broad-phase pruning and global parameter offsets; an AABB hierarchy
-for very large lists remains a future optimization.
+Composite curves now use a lazily built AABB hierarchy for
+best-first projection and dual-tree intersection traversal.
+The index is cached and reused across queries, preserving global
+arc-length parameters. See [spatial.md](spatial.md) for the
+implementation, API and measured performance on large splines.
 
 ## Biarcs and biarc splines
 

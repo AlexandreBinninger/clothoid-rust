@@ -303,11 +303,9 @@ impl CompositeCurve {
     }
 
     pub fn bounding_box(&self) -> Result<BoundingBox, Error> {
-        let mut bounds = self.segments()[0].bounding_box()?;
-        for segment in &self.segments()[1..] {
-            bounds = bounds.union(&segment.bounding_box()?);
-        }
-        Ok(bounds)
+        self.spatial_index()?
+            .bounding_box()
+            .ok_or(Error::EmptyCurve)
     }
 }
 

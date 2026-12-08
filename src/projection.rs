@@ -283,22 +283,19 @@ impl CompositeCurve {
         }
         check_tolerance(tolerance)?;
         let mut best: Option<Projection> = None;
-        let mut begin = 0.;
-        for (segment, &end) in self.segments().iter().zip(self.segment_ends()) {
-            let lower = segment.bounding_box()?.distance_lower(point);
-            if best.is_none_or(|b| lower < b.distance) {
+        self.spatial_index()?
+            .visit_nearest(point, |index, _lower| {
+                let segment = &self.segments()[index];
                 let mut candidate = segment.project_with_tolerance(point, tolerance)?;
-                candidate.s = if candidate.s == segment.length() {
-                    end
-                } else {
-                    begin + candidate.s
-                };
-                if best.is_none_or(|b| candidate.distance < b.distance) {
+                candidate.s = self.global_parameter(index, candidate.s);
+                if best.is_none_or(|b| {
+                    candidate.distance < b.distance
+                        || (candidate.distance == b.distance && candidate.s < b.s)
+                }) {
                     best = Some(candidate);
                 }
-            }
-            begin = end;
-        }
+                Ok(best.map_or(f64::INFINITY, |b| b.distance))
+            })?;
         best.ok_or(Error::EmptyCurve)
     }
     pub fn distance_to(&self, point: Point) -> Result<f64, Error> {

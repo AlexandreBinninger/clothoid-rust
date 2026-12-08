@@ -18,3 +18,7 @@ name = "clothoid"
 [[bench]]
 name = "evaluation"
 harness = false
+
+[[bench]]
+name = "spatial"
+harness = false

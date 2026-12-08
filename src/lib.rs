@@ -33,6 +33,7 @@
 
 #![forbid(unsafe_code)]
 
+mod aabb;
 mod arc_length;
 mod biarc;
 mod composite;
@@ -47,6 +48,7 @@ mod projection;
 mod query;
 mod spline;
 
+pub use aabb::AabbTree;
 pub use arc_length::ArcLengthCurve;
 pub use biarc::{Biarc, BiarcSpline};
 pub use composite::{CompositeCurve, Continuity};

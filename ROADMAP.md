@@ -31,6 +31,7 @@ Source layout:
 - `src/offset.rs`: regular parallel curves
 - `src/projection.rs`, `src/intersection.rs`: geometric queries
 - `src/biarc.rs`: balanced biarcs and biarc splines
+- `src/aabb.rs`: immutable spatial hierarchy and query traversal
 - `tests/`: public-API numerical regression tests
 
 ## Phase 2 — Numerical foundations and robust G¹ fitting
@@ -74,7 +75,9 @@ fixtures should be optional and testing-only.
 - [x] Initial isolated curve/curve intersections, with broad-phase pruning.
 - [x] Upstream geometry and biarc comparison fixtures.
 - [ ] Port the upstream specialized projection and intersection algorithms for broader difficult-case parity.
-- [ ] AABB hierarchy and efficient spatial indexing for large composite curves.
+- [x] Lazily cached, balanced AABB hierarchy for large composite curves.
+- [x] Best-first projection and dual-tree intersection pruning, with performance benchmarks.
+- [ ] Optional subarc-level indexing for unusually long or highly oscillatory individual curves.
 
 ## Phase 5 — Release preparation
 

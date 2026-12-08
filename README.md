@@ -96,9 +96,9 @@ fn main() -> Result<(), clothoid::Error> {
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
 | **Hermite fitting** | G¹ single-clothoid fitting and G² three-clothoid fitting |
 | **Splines** | Multi-point G² natural, clamped and closed periodic splines; prescribed waypoint states; initial G¹ biarc splines |
-| **Composite curves** | Shared arc-length trait, validated G⁰/G¹/G² joins, binary-search segment lookup and reversal |
+| **Composite curves** | Shared arc-length trait, validated G⁰/G¹/G² joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
-| **Queries** | Closest-point projection, distance and isolated intersections with broad-phase pruning |
+| **Queries** | Closest-point projection, distance and isolated intersections accelerated by an AABB hierarchy |
 
 The port is **under active development**. G² fitting, projection, intersection
 and biarc spline implementations are still being extended toward the
@@ -164,6 +164,7 @@ cargo run --example fit_g1
 cargo run --example fit_g2
 cargo run --example fit_spline
 cargo run --example geometry_operations
+cargo run --example spatial_queries
 ```
 
 The interpolation examples export sampled curves as CSV.
@@ -196,6 +197,7 @@ convention a t²/2 + b t + c.
 | [Hermite interpolation](docs/interpolation.md) | G¹ and G² formulations and solver details |
 | [Composite curves and splines](docs/splines.md) | Global indexing, natural/clamped/periodic splines |
 | [Geometric operations](docs/geometry.md) | Transformations, bounds, offsets, projections, intersections and biarcs |
+| [Spatial hierarchy](docs/spatial.md) | Lazy AABB indexing, accelerated queries and large-spline benchmarks |
 | [Upstream comparison](docs/upstream-comparison.md) | Pinned C++ reference, results and benchmarks |
 | [Roadmap](ROADMAP.md) | Remaining features and port priorities |
 | [Credits and bibliography](docs/credits.md) | Original authors and scientific publications |
@@ -213,6 +215,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 cargo test --doc
 cargo bench --bench evaluation
+cargo bench --bench spatial
 ```
 
 The vector diagrams are generated directly from the Rust implementation.

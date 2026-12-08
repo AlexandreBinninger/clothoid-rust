@@ -672,47 +672,25 @@ impl CompositeCurve {
         tolerance: f64,
     ) -> Result<Vec<Intersection>, Error> {
         check_tolerance(tolerance)?;
-        let left = self
-            .segments()
-            .iter()
-            .map(Clothoid::bounding_box)
-            .collect::<Result<Vec<_>, _>>()?;
-        let right = other
-            .segments()
-            .iter()
-            .map(Clothoid::bounding_box)
-            .collect::<Result<Vec<_>, _>>()?;
+        let left = self.spatial_index()?;
+        let right = other.spatial_index()?;
+        // The narrow phase also has a floating-point allowance. Use a
+        // conservative global upper bound on this allowance so the tree
+        // never prunes a pair that the narrow phase would accept.
+        let bounds = self.bounding_box()?.union(&other.bounding_box()?);
+        let margin = tolerance
+            .max(4.0 * bounds.rounding_margin(self.length().max(other.length()).max(tolerance)));
         let mut hits = Vec::new();
-        for (i, (a, abox)) in self.segments().iter().zip(&left).enumerate() {
-            let a_begin = if i == 0 {
-                0.
-            } else {
-                self.segment_ends()[i - 1]
-            };
-            for (j, (b, bbox)) in other.segments().iter().zip(&right).enumerate() {
-                if !abox.padded(tolerance).intersects(bbox) {
-                    continue;
-                }
-                let b_begin = if j == 0 {
-                    0.
-                } else {
-                    other.segment_ends()[j - 1]
-                };
-                for mut h in a.intersections_with_tolerance(b, tolerance)? {
-                    h.s = if h.s == a.length() {
-                        self.segment_ends()[i]
-                    } else {
-                        a_begin + h.s
-                    };
-                    h.other_s = if h.other_s == b.length() {
-                        other.segment_ends()[j]
-                    } else {
-                        b_begin + h.other_s
-                    };
-                    hits.push(h);
-                }
+        left.visit_overlaps(right, margin, |i, j| {
+            let a = &self.segments()[i];
+            let b = &other.segments()[j];
+            for mut h in a.intersections_with_tolerance(b, tolerance)? {
+                h.s = self.global_parameter(i, h.s);
+                h.other_s = other.global_parameter(j, h.other_s);
+                hits.push(h);
             }
-        }
+            Ok(())
+        })?;
         dedup(&mut hits, 8. * tolerance);
         Ok(hits)
     }

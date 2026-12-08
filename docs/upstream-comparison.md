@@ -148,6 +148,9 @@ and may produce different paths. The moderate-phase evaluator is still
 slower than upstream on this example, making it a candidate for further
 optimization rather than an area where performance parity is claimed.
 
+For large composite curves, see the separate [AABB spatial benchmarks](spatial.md),
+which compare the Rust hierarchy against a cached linear broad phase.
+
 ## Please cite the original authors
 
 For work using this port, please cite the original papers by Enrico
