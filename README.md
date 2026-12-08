@@ -112,7 +112,7 @@ fn main() -> Result<(), clothoid::Error> {
 | **Curve primitives** | Clothoid, straight segment, circle arc, biarc; position, heading, curvature, tangent and normal |
 | **Numerical foundation** | Generalized Fresnel integrals and their first two weighted moments; stable small-phase, quadrature and asymptotic regimes |
 | **Hermite fitting** | $G^1$ single-clothoid fitting; $G^2$ two-arc, three-arc (automatic or fixed outer lengths) and clothoid–line–clothoid fitting |
-| **Splines** | Multi-point $G^2$ natural, clamped and closed periodic splines; prescribed waypoint states; initial $G^1$ biarc splines |
+| **Splines** | Multi-point $G^2$ natural, clamped, periodic and variational P4–P9 splines; prescribed waypoint states; initial $G^1$ biarc splines |
 | **Composite curves** | Shared arc-length trait, validated $G^0$, $G^1$ and $G^2$ joins, binary-search segment lookup, reversal and cached AABB indexing |
 | **Geometry** | Translation, rotation, scaling, trimming, splitting, tight bounding boxes and regular ISO offsets |
 | **Queries** | Upstream-style closest-point projection and tangent-triangle intersections on base curves and regular ISO offsets, with AABB acceleration |
@@ -168,7 +168,18 @@ let midpoint = spline.sample(spline.length() / 2.0).unwrap();
 ```
 
 Clamped endpoint headings, periodic closure and explicit tangent/curvature
-states are also supported.
+states are also supported. To select a variational objective:
+
+```rust
+use clothoid::SplineObjective;
+
+let optimized = ClothoidSpline::interpolate_optimized(
+    &points, SplineObjective::BendingEnergy,
+).unwrap();
+```
+
+All six original P4–P9 objectives are available; see the
+[illustrated spline guide](docs/splines.md).
 
 ### Geometric operations
 
@@ -194,6 +205,7 @@ cargo run --example fit_g1
 cargo run --example fit_g2
 cargo run --example fit_g2_alternatives
 cargo run --example fit_spline
+cargo run --example fit_spline_optimized
 cargo run --example geometry_operations
 cargo run --example spatial_queries
 ```
@@ -213,6 +225,7 @@ optional; everyday Rust tests run offline without C++.
 | G² fixed-length / angle-control fit attempts | 29 / 21 |
 | G² two-arc / CLC upstream fit attempts | 90 / 90 |
 | P1/P2 upstream spline comparisons | 12 |
+| P4–P9 variational spline comparisons | 36 |
 | Geometry, biarcs and intersection comparisons | 165 |
 | Regular offset projection and intersection comparisons | 48 |
 

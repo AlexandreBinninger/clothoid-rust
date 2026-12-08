@@ -716,3 +716,65 @@ fn upstream_g2_alternative_comparison() {
         );
     }
 }
+
+#[test]
+fn upstream_variational_spline_comparison() {
+    use clothoid::{ClothoidSpline, Point, SplineMethod, SplineObjective};
+    let objectives = [
+        SplineObjective::EndpointCurvatureRate,
+        SplineObjective::EndpointLength,
+        SplineObjective::Length,
+        SplineObjective::BendingEnergy,
+        SplineObjective::CurvatureRateEnergy,
+        SplineObjective::JerkEnergy,
+    ];
+    let mut count = 0;
+    let mut worst_objective = 0.0_f64;
+    let mut worst_length = 0.0_f64;
+    let mut worst_angle = 0.0_f64;
+    for line in include_str!("data/upstream_spline_variational.csv")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split(',').collect();
+        let target = v[0].parse::<usize>().unwrap();
+        let points: Vec<_> = v[1]
+            .split(';')
+            .map(|pair| {
+                let (x, y) = pair.split_once(':').unwrap();
+                Point::new(x.parse().unwrap(), y.parse().unwrap())
+            })
+            .collect();
+        assert_eq!(v[2], "ok");
+        let objective = objectives[target - 4];
+        let spline = ClothoidSpline::interpolate_optimized(&points, objective)
+            .unwrap_or_else(|e| panic!("P{target}: {v:?}: {e:?}"));
+        assert_eq!(spline.method(), SplineMethod::SingleClothoid);
+        assert_eq!(spline.segments().len(), points.len() - 1);
+        let reference = f(&v, 3);
+        let actual = spline.objective_value(objective).unwrap();
+        let ferror = (actual - reference).abs() / (1. + reference.abs());
+        let lerror = (spline.length() - f(&v, 4)).abs() / f(&v, 4);
+        let headings: Vec<f64> = v[5].split(';').map(|x| x.parse().unwrap()).collect();
+        let mut aerror = 0.0_f64;
+        for (i, &s) in spline.waypoint_parameters().iter().enumerate() {
+            let state = spline.sample(s).unwrap();
+            assert!(
+                (state.pose.position.x - points[i].x).hypot(state.pose.position.y - points[i].y)
+                    < 1e-10 * spline.length()
+            );
+            aerror = aerror.max(heading_error(state.pose.heading, headings[i]));
+        }
+        assert!(ferror < 1e-8, "P{target} objective {actual} != {reference}");
+        assert!(lerror < 1e-8, "P{target} length {lerror}");
+        assert!(aerror < 1e-7, "P{target} heading {aerror}");
+        worst_objective = worst_objective.max(ferror);
+        worst_length = worst_length.max(lerror);
+        worst_angle = worst_angle.max(aerror);
+        count += 1;
+    }
+    assert_eq!(count, 36);
+    println!(
+        "Variational: {count} successful cases; max scaled objective difference {worst_objective:e}, relative length difference {worst_length:e}, heading difference {worst_angle:e}"
+    );
+}

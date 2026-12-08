@@ -263,3 +263,118 @@ fn spline_is_scale_and_rotation_invariant() {
         }
     }
 }
+
+#[test]
+fn variational_objectives_preserve_interpolation_and_continuity() {
+    use clothoid::SplineObjective;
+    let points = [
+        Point::new(0., 0.),
+        Point::new(1., 0.5),
+        Point::new(2.5, 1.2),
+        Point::new(4., 0.3),
+        Point::new(5., 0.6),
+    ];
+    let natural = ClothoidSpline::interpolate(&points).unwrap();
+    for objective in [
+        SplineObjective::EndpointCurvatureRate,
+        SplineObjective::EndpointLength,
+        SplineObjective::Length,
+        SplineObjective::BendingEnergy,
+        SplineObjective::CurvatureRateEnergy,
+        SplineObjective::JerkEnergy,
+    ] {
+        let curve = ClothoidSpline::interpolate_optimized(&points, objective)
+            .unwrap_or_else(|e| panic!("{objective:?}: {e:?}"));
+        assert_eq!(curve.method(), SplineMethod::SingleClothoid);
+        assert_eq!(curve.segments().len(), points.len() - 1);
+        for (&s, &p) in curve.waypoint_parameters().iter().zip(&points) {
+            let q = curve.sample(s).unwrap().pose.position;
+            assert!((p.x - q.x).hypot(p.y - q.y) < 1e-10);
+        }
+        let actual = curve.objective_value(objective).unwrap();
+        let initial = natural.objective_value(objective).unwrap();
+        assert!(
+            actual <= initial + 1e-10 * (1. + initial),
+            "{objective:?} {actual} > {initial}"
+        );
+    }
+}
+
+#[test]
+fn variational_scale_and_rigid_transform_invariance() {
+    use clothoid::SplineObjective;
+    let points = [
+        Point::new(0., 0.),
+        Point::new(1., 0.5),
+        Point::new(2.5, 1.2),
+        Point::new(4., 0.3),
+        Point::new(5., 0.6),
+    ];
+    let angle = 0.7_f64;
+    for (objectif, power) in [
+        (SplineObjective::EndpointCurvatureRate, -4),
+        (SplineObjective::EndpointLength, 1),
+        (SplineObjective::Length, 1),
+        (SplineObjective::BendingEnergy, -1),
+        (SplineObjective::CurvatureRateEnergy, -3),
+        (SplineObjective::JerkEnergy, -3),
+    ] {
+        let original = ClothoidSpline::interpolate_optimized(&points, objectif).unwrap();
+        for scale in [0.01_f64, 100.] {
+            let transformed = points.map(|p| {
+                Point::new(
+                    scale * (p.x * angle.cos() - p.y * angle.sin() + 1.),
+                    scale * (p.x * angle.sin() + p.y * angle.cos() - 2.),
+                )
+            });
+            let fit = ClothoidSpline::interpolate_optimized(&transformed, objectif).unwrap();
+            let f = original.objective_value(objectif).unwrap();
+            let g = fit.objective_value(objectif).unwrap() / scale.powi(power);
+            close(f, g, 1e-8 * (1. + f));
+            close(original.length(), fit.length() / scale, 1e-7);
+        }
+    }
+}
+
+#[test]
+fn variational_collinear_and_invalid_inputs() {
+    use clothoid::SplineObjective;
+    let points = [Point::new(0., 0.), Point::new(1., 0.), Point::new(3., 0.)];
+    for objective in [
+        SplineObjective::EndpointCurvatureRate,
+        SplineObjective::EndpointLength,
+        SplineObjective::Length,
+        SplineObjective::BendingEnergy,
+        SplineObjective::CurvatureRateEnergy,
+        SplineObjective::JerkEnergy,
+    ] {
+        let curve = ClothoidSpline::interpolate_optimized(&points, objective).unwrap();
+        close(curve.length(), 3., 1e-12);
+        let expected = if matches!(
+            objective,
+            SplineObjective::Length | SplineObjective::EndpointLength
+        ) {
+            3.
+        } else {
+            0.
+        };
+        close(curve.objective_value(objective).unwrap(), expected, 1e-12);
+    }
+    let two = ClothoidSpline::interpolate_optimized(&points[..2], SplineObjective::EndpointLength)
+        .unwrap();
+    close(two.length(), 1., 1e-12);
+    close(
+        two.objective_value(SplineObjective::EndpointLength)
+            .unwrap(),
+        2.,
+        1e-12,
+    );
+    assert_eq!(
+        ClothoidSpline::interpolate_optimized(&points[..1], SplineObjective::Length),
+        Err(Error::InsufficientPoints)
+    );
+    assert_eq!(
+        ClothoidSpline::interpolate_optimized(&[points[0]; 2], SplineObjective::Length),
+        Err(Error::CoincidentEndpoints)
+    );
+}

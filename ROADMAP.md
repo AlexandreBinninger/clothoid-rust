@@ -28,6 +28,7 @@ Source layout:
 - `src/g2_alternatives.rs`: upstream two-arc and clothoid–line–clothoid G² fitting
 - `src/composite.rs`: continuity-validated clothoid lists
 - `src/spline.rs`: global waypoint-interpolating G² splines
+- `src/spline/variational.rs`: upstream P4–P9 constrained spline objectives
 - `src/arc_length.rs`: shared evaluation interface
 - `src/geometry.rs`: transformations, trimming and bounds
 - `src/offset.rs`: regular parallel curves
@@ -67,8 +68,8 @@ fixtures should be optional and testing-only.
 - [x] Port the upstream three-arc parameterization, automatic angle controls and fixed outer-length solver.
 - [x] Multi-point curvature-continuous splines (natural, clamped P1-type and periodic P2-type).
 - [x] Prescribed waypoint G² states and Hermite fallback.
-- [x] Compare P1/P2 splines against pinned upstream.
-- [ ] Additional upstream variational spline targets (length, energy, curvature rate).
+- [x] Compare P1/P2 and P4–P9 splines against pinned upstream.
+- [x] Port all upstream P4–P9 variational clothoid-spline objectives.
 - [x] Transformations, trimming, splitting and regular offsets.
 - [ ] Cusp and corner handling for nonregular offsets.
 

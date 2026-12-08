@@ -100,6 +100,9 @@ struct Root {
 pub(crate) struct CurvatureJet {
     pub kappa: [f64; 2],
     pub jac: [[f64; 2]; 2],
+    /// Arc length divided by chord length, and heading derivatives.
+    pub length: f64,
+    pub length_jac: [f64; 2],
 }
 
 pub(crate) fn g1_curvature_jet(
@@ -123,6 +126,7 @@ pub(crate) fn g1_curvature_jet(
     let d_a = [-(m[0].cos - m[1].cos) / g_a, -m[1].cos / g_a];
     let h = m[0].cos;
     let mut jac = [[0.0; 2]; 2];
+    let mut length_jac = [0.; 2];
     let p = [delta - root.a, delta + root.a];
     for (j, da) in d_a.into_iter().enumerate() {
         let d_delta = if j == 0 { -1.0 } else { 1.0 };
@@ -134,10 +138,13 @@ pub(crate) fn g1_curvature_jet(
         let dh = -(sine_term + da * (m[2].sin - m[1].sin));
         jac[0][j] = (d_delta - da) * h + p[0] * dh;
         jac[1][j] = (d_delta + da) * h + p[1] * dh;
+        length_jac[j] = -(dh / h) / h;
     }
     Ok(CurvatureJet {
         kappa: [p[0] * h, p[1] * h],
         jac,
+        length: h.recip(),
+        length_jac,
     })
 }
 
@@ -293,6 +300,8 @@ mod tests {
                 let derivative = (plus.kappa[i] - minus.kappa[i]) / (2.0 * h);
                 assert!((derivative - row[j]).abs() < 1e-8);
             }
+            let dl = (plus.length - minus.length) / (2. * h);
+            assert!((dl - jet.length_jac[j]).abs() < 1e-9);
         }
     }
 }

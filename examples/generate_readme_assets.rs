@@ -3,7 +3,7 @@
 
 use clothoid::{
     ArcLengthCurve, BoundingBox, Clothoid, ClothoidSpline, CompositeCurve, CurveSample, Point,
-    Pose, fit_g2, fit_g2_clc, fit_g2_fixed_lengths, fit_g2_two_arc,
+    Pose, SplineObjective, fit_g2, fit_g2_clc, fit_g2_fixed_lengths, fit_g2_two_arc,
 };
 use std::{f64::consts::PI, fmt::Write, fs};
 
@@ -1024,6 +1024,145 @@ fn spline_curvature() -> String {
     finish(out)
 }
 
+fn spline_optimization() -> String {
+    let points = [
+        Point::new(0., 0.),
+        Point::new(0.4, 0.15),
+        Point::new(1.8, 0.8),
+        Point::new(2.4, 0.5),
+        Point::new(4., -0.2),
+        Point::new(5., 0.3),
+    ];
+    let choices = [
+        ("P6 · Length", TEAL, SplineObjective::Length),
+        (
+            "P7 · Bending energy",
+            ORANGE,
+            SplineObjective::BendingEnergy,
+        ),
+        (
+            "P8 · Curvature rate",
+            "#efd283",
+            SplineObjective::CurvatureRateEnergy,
+        ),
+    ];
+    let curves = choices.map(|(_, _, objective)| {
+        ClothoidSpline::interpolate_optimized(&points, objective).unwrap()
+    });
+    let paths = curves.each_ref().map(|c| sample(c, 320));
+    let range: Vec<_> = paths.iter().flatten().copied().collect();
+    let profiles = curves.each_ref().map(|c| {
+        let mut p = vec![Point::new(0., c.start().curvature)];
+        for (arc, &s) in c.segments().iter().zip(c.as_composite().segment_ends()) {
+            p.push(Point::new(s / c.length(), arc.end().unwrap().curvature));
+        }
+        p
+    });
+    let mut out = figure(
+        900,
+        432,
+        "Variational G2 spline objectives",
+        "Three curvature-continuous splines through the same six waypoints, minimizing total length, bending energy or curvature-rate energy. Their curvature profiles expose the different tradeoffs.",
+    );
+    text(
+        &mut out,
+        28.,
+        37.,
+        "Same waypoints, different objectives",
+        24.,
+        INK,
+        r#"font-weight="700""#,
+    );
+    for (i, (label, color, _)) in choices.iter().enumerate() {
+        let x = 30. + 280. * i as f64;
+        line(
+            &mut out,
+            Point::new(x, 63.),
+            Point::new(x + 22., 63.),
+            color,
+            4.,
+            "",
+        );
+        text(&mut out, x + 31., 68., label, 15., INK, "");
+    }
+    let mapping = Mapping::new(&range, 50., 86., 800., 132.);
+    for ((_, color, _), path) in choices.iter().zip(&paths) {
+        stroke_path(&mut out, path, |p| mapping.map(p), color, 3.4, "");
+    }
+    for p in points {
+        dot(&mut out, mapping.map(p), 5., INK, BG);
+    }
+    line(
+        &mut out,
+        Point::new(28., 236.),
+        Point::new(872., 236.),
+        GRID,
+        1.2,
+        "",
+    );
+    text(
+        &mut out,
+        28.,
+        262.,
+        "Signed curvature κ(s)",
+        17.,
+        INK,
+        r#"font-weight="600""#,
+    );
+    let lo = profiles
+        .iter()
+        .flatten()
+        .map(|p| p.y)
+        .fold(0.0_f64, f64::min);
+    let hi = profiles
+        .iter()
+        .flatten()
+        .map(|p| p.y)
+        .fold(0.0_f64, f64::max);
+    let map = |p: Point| {
+        Point::new(
+            55. + 790. * p.x,
+            391. - 111. * (p.y - lo) / (hi - lo).max(0.01),
+        )
+    };
+    let zero = map(Point::default()).y;
+    line(
+        &mut out,
+        Point::new(55., zero),
+        Point::new(845., zero),
+        MUTED,
+        1.,
+        r#"stroke-dasharray="4 4""#,
+    );
+    text(&mut out, 33., zero + 4., "0", 13., MUTED, "");
+    for ((_, color, _), profile) in choices.iter().zip(&profiles) {
+        stroke_path(&mut out, profile, map, color, 3.3, "");
+        for &p in profile {
+            dot(&mut out, map(p), 3., color, BG);
+        }
+    }
+    text(&mut out, 55., 414., "0", 13., MUTED, "");
+    text(
+        &mut out,
+        845.,
+        414.,
+        "1",
+        13.,
+        MUTED,
+        r#"text-anchor="end""#,
+    );
+    text(
+        &mut out,
+        450.,
+        414.,
+        "s / L",
+        14.,
+        MUTED,
+        r#"text-anchor="middle""#,
+    );
+    finish(out)
+}
+
 fn geometry_detail() -> String {
     let c = Clothoid::new(Pose::new(0., 0., 0.12), -0.15, 0.18, 4.2).unwrap();
     let p = sample(&c, 320);
@@ -1381,6 +1520,7 @@ fn main() -> std::io::Result<()> {
     fs::write("docs/assets/g2-alternatives.svg", g2_alternatives())?;
     fs::write("docs/assets/g2-fixed-lengths.svg", g2_fixed_lengths())?;
     fs::write("docs/assets/spline-curvature.svg", spline_curvature())?;
+    fs::write("docs/assets/spline-optimization.svg", spline_optimization())?;
     fs::write("docs/assets/geometry-detail.svg", geometry_detail())?;
     fs::write("docs/assets/aabb-hierarchy.svg", aabb_hierarchy())?;
     println!("Regenerated README and technical documentation SVG assets.");

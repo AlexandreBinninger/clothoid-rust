@@ -64,7 +64,7 @@ pub use geometry::BoundingBox;
 pub use intersection::Intersection;
 pub use offset::{CompositeOffsetCurve, OffsetCurve};
 pub use projection::Projection;
-pub use spline::{ClothoidSpline, SplineBoundary, SplineMethod};
+pub use spline::{ClothoidSpline, SplineBoundary, SplineMethod, SplineObjective};
 
 /// Errors returned by curve construction, evaluation and fitting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

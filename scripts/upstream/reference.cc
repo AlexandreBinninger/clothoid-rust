@@ -265,6 +265,26 @@ int main(int argc, char** argv) {
         std::sort(hits.begin(),hits.end());
         out << ',' << hits.size();
         for (const auto& hit : hits) out << ',' << hit.first << ',' << hit.second;
+      } else if (type == 'N') {
+        int target,n;
+        if (!(in >> target >> n) || target < 4 || target > 9 || n < 2) return 2;
+        std::vector<double> x(n),y(n),theta(n);
+        for (int i=0;i<n;++i) if (!(in >> x[i] >> y[i])) return 2;
+        G2lib::ClothoidSplineG2 solver;
+        const auto tt=static_cast<G2lib::TargetType>(target-1);
+        if (!solver.build_PN(n,x.data(),y.data(),theta.data(),tt)) {
+          std::cout << "RESULT," << id << ",error\n";
+          continue;
+        }
+        double length=0,objective=0;
+        solver.objective(theta.data(),objective);
+        for (int i=0;i+1<n;++i) {
+          G2lib::ClothoidCurve c("variational_reference");
+          c.build_G1(x[i],y[i],theta[i],x[i+1],y[i+1],theta[i+1],1e-13);
+          length+=c.length();
+        }
+        out << ',' << objective << ',' << length;
+        for (double heading:theta) out << ',' << heading;
       } else if (type == 'S' || type == 'P') {
         // P1 and P2 are the clamped and cyclic interpolation problems
         // in Bertolazzi & Frego's clothoid-spline paper.

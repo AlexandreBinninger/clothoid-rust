@@ -12,6 +12,9 @@ use crate::{
     fit_g2,
 };
 
+mod variational;
+pub use variational::SplineObjective;
+
 /// Endpoint conditions for a waypoint-interpolating clothoid spline.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SplineBoundary {
@@ -39,9 +42,11 @@ pub enum SplineMethod {
 /// A G²-continuous clothoid spline interpolating an ordered set of waypoints.
 ///
 /// For ordinary data the solver finds the tangent headings globally so
-/// each waypoint interval needs only one clothoid. A local three-clothoid
-/// Hermite construction is used if that solve fails. Neither method
-/// guarantees a globally optimal spline or convergence for every data set.
+/// each waypoint interval needs only one clothoid. Boundary-condition
+/// interpolation can fall back to a local three-clothoid Hermite
+/// construction. Variational interpolation instead retains the
+/// single-clothoid family and minimizes a specified local objective.
+/// Convergence and global optimality are not guaranteed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClothoidSpline {
     curve: CompositeCurve,
@@ -390,14 +395,18 @@ impl<'a> Problem<'a> {
         Ok(sys)
     }
 
-    fn solve(&self, mut theta: Vec<f64>) -> Result<Vec<f64>, Error> {
+    fn solve(&self, theta: Vec<f64>) -> Result<Vec<f64>, Error> {
+        self.solve_with_tolerance(theta, RESIDUAL_TOL)
+    }
+
+    fn solve_with_tolerance(&self, mut theta: Vec<f64>, tolerance: f64) -> Result<Vec<f64>, Error> {
         let (offset, count) = self.unknowns();
         if count == 0 {
             return Ok(theta);
         }
         let mut sys = self.system(&theta)?;
         for _ in 0..48 {
-            if sys.norm() <= RESIDUAL_TOL {
+            if sys.norm() <= tolerance {
                 return Ok(theta);
             }
             let rhs: Vec<_> = sys.residual.iter().map(|&f| -f).collect();

@@ -19,10 +19,11 @@ spiral uses the standard Fresnel normalization $\kappa(s)=\pi s$.
 | [Two-arc and CLC fitting](g2-alternatives.svg) | Identical endpoint states, with different piecewise-linear curvature profiles |
 | [Fixed outer lengths](g2-fixed-lengths.svg) | Automatic and prescribed outer arcs for identical G² endpoint states |
 | [Spline curvature](spline-curvature.svg) | A waypoint spline and its continuous piecewise-linear curvature |
+| [Variational splines](spline-optimization.svg) | The same waypoints with three upstream optimization objectives and their curvature profiles |
 | [Geometry detail](geometry-detail.svg) | A computed bounding box, parallel offset and closest-point projection |
 | [AABB hierarchy](aabb-hierarchy.svg) | A region query through a schematic median-split tree of sixteen spatially ordered segments |
 
-Regenerate all ten composed SVGs (including the logo) from the repository
+Regenerate all eleven composed SVGs (including the logo) from the repository
 root:
 
 ```sh

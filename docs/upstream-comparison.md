@@ -139,6 +139,30 @@ $3.3\times 10^{-14}$ radians on the tested machine. The natural boundary
 condition and explicit-state Hermite fallback are separately tested
 in Rust.
 
+### Variational P4–P9 splines
+
+The adapter calls `ClothoidSplineG2::build_PN` for all six
+variational targets on six waypoint sets each, including straight
+lines, short curves, nonuniform spacing, sinusoidal data and a
+circular arc. The Rust solver uses the same objectives and
+continuity constraints but a reduced two-variable optimization
+instead of upstream's general Pipal NLP solver.
+
+| Metric | Result |
+| --- | ---: |
+| Successful upstream and Rust fits | 36 / 36 |
+| Worst scaled objective difference | $6.30\times10^{-11}$ |
+| Worst relative total length difference | $1.46\times10^{-12}$ |
+| Worst waypoint heading difference | $9.08\times10^{-10}$ rad |
+
+The objective difference is measured as
+$\lvert F_{\mathrm{Rust}}-F_{\mathrm{C++}}\rvert/(1+\lvert F_{\mathrm{C++}}\rvert)$,
+including cases with an objective of exactly or nearly zero.
+All fits use one clothoid per interval and pass the dimensional
+interpolation and curvature-continuity checks. These are local
+solutions compared on the pinned corpus, not a proof of global
+optimality.
+
 ### Geometry and biarcs
 
 The pinned C++ adapter also provides 64 bounding-box/projection/offset
