@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/Rust-1.88%2B-f74c00?logo=rust&amp;logoColor=white" alt="Rust 1.88 or later">
   <a href="https://crates.io/crates/clothoid-rust"><img src="https://img.shields.io/crates/v/clothoid-rust" alt="crates.io"></a>
   <a href="https://pypi.org/project/clothoid-rust/"><img src="https://img.shields.io/pypi/v/clothoid-rust" alt="PyPI"></a>
+  <a href="https://www.npmjs.com/package/clothoid-rust"><img src="https://img.shields.io/npm/v/clothoid-rust" alt="npm"></a>
   <img src="https://img.shields.io/badge/dependencies-none-148d87" alt="No external dependencies">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--2--Clause-465d65" alt="BSD 2-Clause license"></a>
 </p>
@@ -138,7 +139,7 @@ The same Rust core is exposed through lightweight bindings (initial releases
 cover common geometry, not every Rust API):
 
 - **Python:** `pip install clothoid-rust` · [PyPI](https://pypi.org/project/clothoid-rust/) · [Python guide and NumPy plotting examples](bindings/python/README.md).
-- [JavaScript / TypeScript — browser and Node.js WebAssembly](bindings/javascript/README.md).
+- **JavaScript / TypeScript:** `npm install clothoid-rust` · [npm](https://www.npmjs.com/package/clothoid-rust) · [Browser and Node.js WebAssembly guide](bindings/javascript/README.md).
 
 See the [binding build and release guide](docs/bindings.md) for installation,
 local development and registry publication.

@@ -4,7 +4,7 @@ WebAssembly bindings to **clothoid-rust**, an independent BSD-2-Clause Rust port
 
 ## Quick start
 
-Install from npm when available:
+Install from [npm](https://www.npmjs.com/package/clothoid-rust):
 
 ```sh
 npm install clothoid-rust

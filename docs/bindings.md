@@ -13,7 +13,7 @@ in `bindings/shared/Cargo.toml`.
 | --- | --- | --- |
 | Rust | [crates.io](https://crates.io/crates/clothoid-rust) | [Rust docs](https://docs.rs/clothoid-rust) |
 | Python | [PyPI](https://pypi.org/project/clothoid-rust/) | [Examples and API](../bindings/python/README.md) |
-| JavaScript / TypeScript | npm `clothoid-rust` | [Examples and API](../bindings/javascript/README.md) |
+| JavaScript / TypeScript | [npm](https://www.npmjs.com/package/clothoid-rust) | [Examples and API](../bindings/javascript/README.md) |
 
 The [interactive playground](https://alexandrebinninger.github.io/clothoid-rust/)
 uses the Rust engine too. For the mathematics, start with [numerics](numerics.md)
