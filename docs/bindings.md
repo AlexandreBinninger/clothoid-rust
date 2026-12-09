@@ -12,7 +12,7 @@ in `bindings/shared/Cargo.toml`.
 | Language | Distribution | Interface |
 | --- | --- | --- |
 | Rust | [crates.io](https://crates.io/crates/clothoid-rust) | [Rust docs](https://docs.rs/clothoid-rust) |
-| Python | PyPI `clothoid-rust` | [Examples and API](../bindings/python/README.md) |
+| Python | [PyPI](https://pypi.org/project/clothoid-rust/) | [Examples and API](../bindings/python/README.md) |
 | JavaScript / TypeScript | npm `clothoid-rust` | [Examples and API](../bindings/javascript/README.md) |
 
 The [interactive playground](https://alexandrebinninger.github.io/clothoid-rust/)

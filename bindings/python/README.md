@@ -4,7 +4,7 @@ Native Python bindings to **clothoid-rust**, an independent BSD-2-Clause Rust po
 
 ## Quick start
 
-Python 3.10 or later (regular CPython builds). Install from PyPI when available:
+Python 3.10 or later (regular CPython builds). Install from [PyPI](https://pypi.org/project/clothoid-rust/):
 
 ```sh
 pip install clothoid-rust
